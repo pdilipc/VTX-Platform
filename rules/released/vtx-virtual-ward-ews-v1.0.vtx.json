@@ -1,0 +1,257 @@
+{
+  "vtxEnvelopeVersion": "1.2",
+  "ruleId": "VTX-VIRTUAL-WARD-EWS",
+  "semanticVersion": "1.0.0",
+  "status": "APPROVED_ACTIVE",
+  "csoGuardrailEnvelope": {
+    "spo2RedMin": 86,
+    "spo2RedMax": 94,
+    "rrAmberMin": 20,
+    "rrAmberMax": 26
+  },
+  "authoringAudit": {
+    "authoredBy": "Dr Sandip Banerjee",
+    "registration": "GMC-4512890",
+    "role": "PATHWAY_AUTHOR",
+    "authoredAtUtc": "2026-12-30T16:00:00Z",
+    "changeSummary": "Initial CSO-clamped Virtual Ward Early Warning Ladder (SpO2 Red [86-94%], RR Amber [20-26 bpm])"
+  },
+  "csoApproval": {
+    "signedBy": "Dr R. Patel",
+    "registration": "GMC-6098765",
+    "signedAtUtc": "2026-12-30T17:10:00Z",
+    "mfaMethod": "WEBAUTHN_FIDO2",
+    "hazardLogId": "HAZ-VTX-003",
+    "attestation": "CSO Guardrail Envelope verified for Virtual Ward respiratory/COPD telemetry.",
+    "jdmGraphSha256": "sha256:5203d1d5f67eb08e49d5a91197358c84b5d179d42f008299b9658b6eed131714",
+    "gitReleaseTag": "release/vtx-virtual-ward-ews-v1.0.0"
+  },
+  "jdmGraph": {
+    "contentType": "application/vnd.gorules.decision",
+    "nodes": [
+      {
+        "id": "node-input",
+        "type": "inputNode",
+        "name": "Virtual Ward Telemetry & Care Plan",
+        "position": {
+          "x": 60,
+          "y": 240
+        }
+      },
+      {
+        "id": "node-guardrail-validator",
+        "type": "decisionTableNode",
+        "name": "1. CSO Guardrail Envelope Validator",
+        "position": {
+          "x": 360,
+          "y": 240
+        },
+        "content": {
+          "hitPolicy": "first",
+          "inputs": [
+            {
+              "id": "in-custom-flag",
+              "name": "Has Custom Override",
+              "field": "patient.hasCustomThresholds"
+            },
+            {
+              "id": "in-custom-spo2",
+              "name": "Custom SpO2 Red (%)",
+              "field": "patient.customThresholds.spo2Red"
+            },
+            {
+              "id": "in-custom-rr",
+              "name": "Custom RR Amber (bpm)",
+              "field": "patient.customThresholds.rrAmber"
+            }
+          ],
+          "outputs": [
+            {
+              "id": "out-eff-spo2",
+              "name": "Effective SpO2 Red",
+              "field": "effective.spo2Red"
+            },
+            {
+              "id": "out-eff-rr",
+              "name": "Effective RR Amber",
+              "field": "effective.rrAmber"
+            },
+            {
+              "id": "out-guard-status",
+              "name": "Guardrail Status",
+              "field": "governance.guardrailStatus"
+            },
+            {
+              "id": "out-override-blocked",
+              "name": "Override Blocked",
+              "field": "governance.overrideBlocked"
+            }
+          ],
+          "rules": [
+            {
+              "_id": "g1-valid-custom",
+              "in-custom-flag": "true",
+              "in-custom-spo2": "[86..94]",
+              "in-custom-rr": "[20..26]",
+              "out-eff-spo2": "patient.customThresholds.spo2Red",
+              "out-eff-rr": "patient.customThresholds.rrAmber",
+              "out-guard-status": "\"CUSTOM_WITHIN_CSO_ENVELOPE\"",
+              "out-override-blocked": "false"
+            },
+            {
+              "_id": "g2-invalid-custom",
+              "in-custom-flag": "true",
+              "in-custom-spo2": "",
+              "in-custom-rr": "",
+              "out-eff-spo2": "92",
+              "out-eff-rr": "22",
+              "out-guard-status": "\"OUT_OF_BOUNDS_BLOCKED_ESCALATE_MD\"",
+              "out-override-blocked": "true"
+            },
+            {
+              "_id": "g3-standard-baseline",
+              "in-custom-flag": "",
+              "in-custom-spo2": "",
+              "in-custom-rr": "",
+              "out-eff-spo2": "92",
+              "out-eff-rr": "22",
+              "out-guard-status": "\"STANDARD_PATHWAY_BASELINE\"",
+              "out-override-blocked": "false"
+            }
+          ]
+        }
+      },
+      {
+        "id": "node-ews-ladder",
+        "type": "decisionTableNode",
+        "name": "2. Virtual Ward Early Warning Ladder",
+        "position": {
+          "x": 720,
+          "y": 240
+        },
+        "content": {
+          "hitPolicy": "first",
+          "inputs": [
+            {
+              "id": "in-spo2",
+              "name": "Live SpO2 (%)",
+              "field": "telemetry.spo2"
+            },
+            {
+              "id": "in-rr",
+              "name": "Live Resp Rate (bpm)",
+              "field": "telemetry.rr"
+            },
+            {
+              "id": "in-hr",
+              "name": "Live Heart Rate (bpm)",
+              "field": "telemetry.hr"
+            }
+          ],
+          "outputs": [
+            {
+              "id": "out-tier",
+              "name": "Alert Tier",
+              "field": "alert.tier"
+            },
+            {
+              "id": "out-sla",
+              "name": "Response SLA",
+              "field": "alert.sla"
+            },
+            {
+              "id": "out-action",
+              "name": "Mandatory Escalation Action",
+              "field": "alert.action"
+            }
+          ],
+          "rules": [
+            {
+              "_id": "ews1-red-spo2",
+              "in-spo2": "<= effective.spo2Red",
+              "in-rr": "",
+              "in-hr": "",
+              "out-tier": "\"RED_ALERT\"",
+              "out-sla": "\"IMMEDIATE (< 2h)\"",
+              "out-action": "\"Urgent Virtual Ward MD review + assess for Acute Respiratory / 999 transfer\""
+            },
+            {
+              "_id": "ews2-red-rr",
+              "in-spo2": "",
+              "in-rr": ">= 28",
+              "in-hr": "",
+              "out-tier": "\"RED_ALERT\"",
+              "out-sla": "\"IMMEDIATE (< 2h)\"",
+              "out-action": "\"Severe tachypnoea (>=28 bpm) - Immediate clinician escalation\""
+            },
+            {
+              "_id": "ews3-amber-spo2",
+              "in-spo2": "<= effective.spo2Red + 2",
+              "in-rr": "",
+              "in-hr": "",
+              "out-tier": "\"AMBER_ALERT\"",
+              "out-sla": "\"URGENT (< 4h)\"",
+              "out-action": "\"Virtual Hub Nurse video check, bronchodilator/CPAP check & repeat oximetry in 60m\""
+            },
+            {
+              "_id": "ews4-amber-rr",
+              "in-spo2": "",
+              "in-rr": ">= effective.rrAmber",
+              "in-hr": "",
+              "out-tier": "\"AMBER_ALERT\"",
+              "out-sla": "\"URGENT (< 4h)\"",
+              "out-action": "\"Raised respiratory rate above patient threshold - Virtual Hub Nurse review <4h\""
+            },
+            {
+              "_id": "ews5-amber-hr",
+              "in-spo2": "",
+              "in-rr": "",
+              "in-hr": "< 45, > 120",
+              "out-tier": "\"AMBER_ALERT\"",
+              "out-sla": "\"URGENT (< 4h)\"",
+              "out-action": "\"Heart rate outside 45-120 bpm safety band - Virtual Hub Nurse review <4h\""
+            },
+            {
+              "_id": "ews6-green-stable",
+              "in-spo2": "",
+              "in-rr": "",
+              "in-hr": "",
+              "out-tier": "\"GREEN_STABLE\"",
+              "out-sla": "\"ROUTINE\"",
+              "out-action": "\"Observations within patient-specific target envelope - continue routine monitoring\""
+            }
+          ]
+        }
+      },
+      {
+        "id": "node-output",
+        "type": "outputNode",
+        "name": "Virtual Ward Escalation & Audit Decision",
+        "position": {
+          "x": 1080,
+          "y": 240
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge-vw-1",
+        "type": "edge",
+        "sourceId": "node-input",
+        "targetId": "node-guardrail-validator"
+      },
+      {
+        "id": "edge-vw-2",
+        "type": "edge",
+        "sourceId": "node-guardrail-validator",
+        "targetId": "node-ews-ladder"
+      },
+      {
+        "id": "edge-vw-3",
+        "type": "edge",
+        "sourceId": "node-ews-ladder",
+        "targetId": "node-output"
+      }
+    ]
+  }
+}

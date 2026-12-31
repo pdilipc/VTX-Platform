@@ -1,0 +1,18 @@
+{
+  "name": "@vtx/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "node --watch dist/server.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@vtx/contracts": "workspace:*",
+    "@vtx/rules-core": "workspace:*",
+    "fastify": "^5.4.0"
+  },
+  "devDependencies": { "@types/node": "^22.0.0", "typescript": "^5.8.0", "vitest": "^3.2.0" }
+}

@@ -1,0 +1,12 @@
+/* Verada plum palette (D3) */
+:root {
+  --vtx-plum-900: #4A1030;
+  --vtx-plum-600: #C2185B;
+  --vtx-plum-300: #F48FB1;
+  --vtx-plum-50:  #FDF3F7;
+  --vtx-plum-25:  #F7F2F5;
+  --vtx-status-red: #B3261E;
+  --vtx-status-amber: #B26A00;
+  --vtx-status-green: #2E7D32;
+  --vtx-status-hold: #5F6368;
+}

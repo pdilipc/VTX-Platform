@@ -1,0 +1,685 @@
+{
+  "contentType": "application/vnd.gorules.decision",
+  "nodes": [
+    {
+      "type": "inputNode",
+      "content": {
+        "schema": ""
+      },
+      "id": "node-input",
+      "name": "Patient Intake, Labs & Diagnostics",
+      "position": {
+        "x": 60,
+        "y": 320
+      }
+    },
+    {
+      "type": "decisionTableNode",
+      "content": {
+        "hitPolicy": "first",
+        "rules": [
+          {
+            "_id": "r1-under16",
+            "s1-age": "< 16",
+            "s1-ess": "",
+            "s1-grp2": "",
+            "s1-stopbang": "",
+            "s1-drowsy": "",
+            "s1-phq4": "",
+            "s1-rbd": "",
+            "s1-cata": "",
+            "o1-elig": "false",
+            "o1-red": "false",
+            "o1-dvla": "false",
+            "o1-mood": "false",
+            "o1-neuro": "false",
+            "o1-note": "\"Exclude: Age < 16 (Paediatric Referral)\""
+          },
+          {
+            "_id": "r2-ess16-redflag",
+            "s1-age": ">= 16",
+            "s1-ess": ">= 16",
+            "s1-grp2": "",
+            "s1-stopbang": "",
+            "s1-drowsy": "",
+            "s1-phq4": "",
+            "s1-rbd": "",
+            "s1-cata": "",
+            "o1-elig": "true",
+            "o1-red": "true",
+            "o1-dvla": "true",
+            "o1-mood": "scores.phq4 >= 9",
+            "o1-neuro": "scores.rbd1q >= 5 or flags.cataplexyOrIh",
+            "o1-note": "\"Same-Day Red Flag (<4h): ESS >= 16 + DVLA Stop-Driving\""
+          },
+          {
+            "_id": "r3-grp2-risk",
+            "s1-age": ">= 16",
+            "s1-ess": ">= 11",
+            "s1-grp2": "true",
+            "s1-stopbang": "",
+            "s1-drowsy": "",
+            "s1-phq4": "",
+            "s1-rbd": "",
+            "s1-cata": "",
+            "o1-elig": "true",
+            "o1-red": "true",
+            "o1-dvla": "true",
+            "o1-mood": "scores.phq4 >= 9",
+            "o1-neuro": "scores.rbd1q >= 5 or flags.cataplexyOrIh",
+            "o1-note": "\"Same-Day Red Flag (<4h): Group 2 Driver (ESS>=11) + DVLA Stop\""
+          },
+          {
+            "_id": "r4-grp2-stopbang",
+            "s1-age": ">= 16",
+            "s1-ess": "",
+            "s1-grp2": "true",
+            "s1-stopbang": ">= 5",
+            "s1-drowsy": "",
+            "s1-phq4": "",
+            "s1-rbd": "",
+            "s1-cata": "",
+            "o1-elig": "true",
+            "o1-red": "true",
+            "o1-dvla": "true",
+            "o1-mood": "scores.phq4 >= 9",
+            "o1-neuro": "scores.rbd1q >= 5 or flags.cataplexyOrIh",
+            "o1-note": "\"Same-Day Red Flag (<4h): Group 2 Driver (STOP-Bang>=5) + DVLA Stop\""
+          },
+          {
+            "_id": "r5-drowsy-driving",
+            "s1-age": ">= 16",
+            "s1-ess": "",
+            "s1-grp2": "",
+            "s1-stopbang": "",
+            "s1-drowsy": "true",
+            "s1-phq4": "",
+            "s1-rbd": "",
+            "s1-cata": "",
+            "o1-elig": "true",
+            "o1-red": "true",
+            "o1-dvla": "true",
+            "o1-mood": "scores.phq4 >= 9",
+            "o1-neuro": "scores.rbd1q >= 5 or flags.cataplexyOrIh",
+            "o1-note": "\"Same-Day Red Flag (<4h): Drowsy Driving Incident + DVLA Stop\""
+          },
+          {
+            "_id": "r6-mood-neuro-flag",
+            "s1-age": ">= 16",
+            "s1-ess": "< 16",
+            "s1-grp2": "",
+            "s1-stopbang": "",
+            "s1-drowsy": "false",
+            "s1-phq4": ">= 9",
+            "s1-rbd": "",
+            "s1-cata": "",
+            "o1-elig": "true",
+            "o1-red": "false",
+            "o1-dvla": "false",
+            "o1-mood": "true",
+            "o1-neuro": "scores.rbd1q >= 5 or flags.cataplexyOrIh",
+            "o1-note": "\"PHQ-4 >= 9 Safety Gate: Defer CBT-I sleep restriction & med taper\""
+          },
+          {
+            "_id": "r7-standard-intake",
+            "s1-age": ">= 16",
+            "s1-ess": "< 16",
+            "s1-grp2": "",
+            "s1-stopbang": "",
+            "s1-drowsy": "false",
+            "s1-phq4": "< 9",
+            "s1-rbd": "",
+            "s1-cata": "",
+            "o1-elig": "true",
+            "o1-red": "false",
+            "o1-dvla": "false",
+            "o1-mood": "false",
+            "o1-neuro": "scores.rbd1q >= 5 or flags.cataplexyOrIh",
+            "o1-note": "\"Standard Parallel Diagnostics (D1-7)\""
+          }
+        ],
+        "inputs": [
+          {
+            "id": "s1-age",
+            "name": "Age",
+            "field": "patient.age"
+          },
+          {
+            "id": "s1-ess",
+            "name": "ESS Score",
+            "field": "scores.ess"
+          },
+          {
+            "id": "s1-grp2",
+            "name": "Group 2 Driver",
+            "field": "patient.isGroup2Driver"
+          },
+          {
+            "id": "s1-stopbang",
+            "name": "STOP-Bang",
+            "field": "scores.stopBang"
+          },
+          {
+            "id": "s1-drowsy",
+            "name": "Drowsy Driving",
+            "field": "symptoms.drowsyDriving"
+          },
+          {
+            "id": "s1-phq4",
+            "name": "PHQ-4 Score",
+            "field": "scores.phq4"
+          },
+          {
+            "id": "s1-rbd",
+            "name": "RBD1Q Score",
+            "field": "scores.rbd1q"
+          },
+          {
+            "id": "s1-cata",
+            "name": "Cataplexy / IH",
+            "field": "flags.cataplexyOrIh"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "o1-elig",
+            "name": "Eligible",
+            "field": "triage.eligible"
+          },
+          {
+            "id": "o1-red",
+            "name": "Same-Day Red Flag",
+            "field": "triage.sameDayRedFlag"
+          },
+          {
+            "id": "o1-dvla",
+            "name": "DVLA Stop-Driving",
+            "field": "triage.dvlaStopDriving"
+          },
+          {
+            "id": "o1-mood",
+            "name": "Mood/Mania Hold",
+            "field": "triage.moodSafetyHold"
+          },
+          {
+            "id": "o1-neuro",
+            "name": "Neuro/Sleep Lab Flag",
+            "field": "triage.neuroDirectFlag"
+          },
+          {
+            "id": "o1-note",
+            "name": "Triage Action",
+            "field": "triage.actionNote"
+          }
+        ],
+        "passThrough": false,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      },
+      "id": "node-stage1-safety",
+      "name": "Stage 1: 8-Q Eligibility & Red-Flag Gate",
+      "position": {
+        "x": 340,
+        "y": 140
+      }
+    },
+    {
+      "type": "decisionTableNode",
+      "content": {
+        "hitPolicy": "first",
+        "rules": [
+          {
+            "_id": "l1-acute-hypoxia",
+            "s2-bmi": "",
+            "s2-copd": "",
+            "s2-spo2": "<= 92",
+            "s2-hco3": "",
+            "s2-ferritin": "",
+            "o2-ohs": "true",
+            "o2-hco3req": "true",
+            "o2-iron": "labs.ferritin < 75",
+            "o2-action": "\"IMMEDIATE (<2h): Awake SpO2 <= 92% -> Urgent NHS Respiratory / NIV Unit\""
+          },
+          {
+            "_id": "l2-ohs-hco3-high",
+            "s2-bmi": "",
+            "s2-copd": "",
+            "s2-spo2": "",
+            "s2-hco3": "> 27",
+            "s2-ferritin": "",
+            "o2-ohs": "true",
+            "o2-hco3req": "true",
+            "o2-iron": "labs.ferritin < 75",
+            "o2-action": "\"IMMEDIATE (<2h): Venous HCO3- > 27 -> Do NOT start unsupervised APAP; ABG + Sleep MD\""
+          },
+          {
+            "_id": "l3-ohs-screen-needed",
+            "s2-bmi": ">= 30",
+            "s2-copd": "",
+            "s2-spo2": "",
+            "s2-hco3": "",
+            "s2-ferritin": "",
+            "o2-ohs": "false",
+            "o2-hco3req": "true",
+            "o2-iron": "labs.ferritin < 75",
+            "o2-action": "\"Mandatory Venous HCO3- Order (BMI >= 30) + Check Ferritin < 75\""
+          },
+          {
+            "_id": "l4-ohs-copd-spo2",
+            "s2-bmi": "",
+            "s2-copd": "true",
+            "s2-spo2": "<= 94",
+            "s2-hco3": "",
+            "s2-ferritin": "",
+            "o2-ohs": "false",
+            "o2-hco3req": "true",
+            "o2-iron": "labs.ferritin < 75",
+            "o2-action": "\"Mandatory Venous HCO3- Order (COPD / SpO2 <= 94%)\""
+          },
+          {
+            "_id": "l5-low-ferritin",
+            "s2-bmi": "< 30",
+            "s2-copd": "false",
+            "s2-spo2": "> 94",
+            "s2-hco3": "",
+            "s2-ferritin": "< 75",
+            "o2-ohs": "false",
+            "o2-hco3req": "false",
+            "o2-iron": "true",
+            "o2-action": "\"IP Pharmacist Iron Repletion Protocol (Ferritin < 75 ug/L)\""
+          },
+          {
+            "_id": "l6-normal-labs",
+            "s2-bmi": "< 30",
+            "s2-copd": "false",
+            "s2-spo2": "> 94",
+            "s2-hco3": "",
+            "s2-ferritin": ">= 75",
+            "o2-ohs": "false",
+            "o2-hco3req": "false",
+            "o2-iron": "false",
+            "o2-action": "\"Baseline Physiology & Labs Cleared\""
+          }
+        ],
+        "inputs": [
+          {
+            "id": "s2-bmi",
+            "name": "BMI (kg/m2)",
+            "field": "vitals.bmi"
+          },
+          {
+            "id": "s2-copd",
+            "name": "COPD",
+            "field": "history.copd"
+          },
+          {
+            "id": "s2-spo2",
+            "name": "Awake SpO2 (%)",
+            "field": "vitals.awakeSpo2"
+          },
+          {
+            "id": "s2-hco3",
+            "name": "Venous HCO3- (mmol/L)",
+            "field": "labs.venousHco3"
+          },
+          {
+            "id": "s2-ferritin",
+            "name": "Ferritin (ug/L)",
+            "field": "labs.ferritin"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "o2-ohs",
+            "name": "OHS / Hypoxia Escalation",
+            "field": "safety.ohsEscalation"
+          },
+          {
+            "id": "o2-hco3req",
+            "name": "Venous HCO3- Mandatory",
+            "field": "safety.venousHco3Required"
+          },
+          {
+            "id": "o2-iron",
+            "name": "IP Iron Protocol",
+            "field": "layer1.ironPlanRequired"
+          },
+          {
+            "id": "o2-action",
+            "name": "Physiological Action",
+            "field": "safety.labAction"
+          }
+        ],
+        "passThrough": false,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      },
+      "id": "node-stage2-ohs-labs",
+      "name": "Stage 2: OHS Venous HCO3- & Lab Gates",
+      "position": {
+        "x": 660,
+        "y": 140
+      }
+    },
+    {
+      "type": "decisionTableNode",
+      "content": {
+        "hitPolicy": "first",
+        "rules": [
+          {
+            "_id": "m1-t1-red-ohs",
+            "m-red": "true",
+            "m-ohs": "",
+            "m-ahi": "",
+            "m-isi": "",
+            "m-nose": "",
+            "m-mood": "",
+            "m-neuro": "",
+            "om-track": "\"Track 1: Urgent\"",
+            "om-primary": "\"Rapid APAP/CPAP Setup + AirView/Care Orchestrator/prisma CLOUD\"",
+            "om-sla": "\"Safety call < 24h; CPAP <= 7-14d; DVLA compliance\""
+          },
+          {
+            "_id": "m2-t1-ohs",
+            "m-red": "",
+            "m-ohs": "true",
+            "m-ahi": "",
+            "m-isi": "",
+            "m-nose": "",
+            "m-mood": "",
+            "m-neuro": "",
+            "om-track": "\"Track 1: Urgent\"",
+            "om-primary": "\"Urgent Sleep MD / ABG / NIV Review (No unsupervised APAP)\"",
+            "om-sla": "\"Immediate (< 2h) Respiratory / Sleep MD escalation\""
+          },
+          {
+            "_id": "m3-t1-severe-osa",
+            "m-red": "",
+            "m-ohs": "",
+            "m-ahi": ">= 30",
+            "m-isi": "",
+            "m-nose": "",
+            "m-mood": "",
+            "m-neuro": "",
+            "om-track": "\"Track 1: Urgent\"",
+            "om-primary": "\"Rapid APAP/CPAP Setup, Mask Fit & Cloud Telemetry\"",
+            "om-sla": "\"CPAP initiation <= 14d (<= 7d Group 2); 30-90d audit\""
+          },
+          {
+            "_id": "m4-t2-comisa-stable",
+            "m-red": "false",
+            "m-ohs": "false",
+            "m-ahi": ">= 5",
+            "m-isi": ">= 15",
+            "m-nose": "",
+            "m-mood": "false",
+            "m-neuro": "",
+            "om-track": "\"Track 2: COMISA (Stabilise 1st)\"",
+            "om-primary": "\"6-Wk MDR Class IIa CBT-I + 1:1 Sleep Window + IP Pharmacist Taper\"",
+            "om-sla": "\"CBT-I <= 7d; Mandatory Wk 6 Virtual MDT Re-Review -> CPAP/MAD/ENT\""
+          },
+          {
+            "_id": "m5-t2-comisa-moodhold",
+            "m-red": "false",
+            "m-ohs": "false",
+            "m-ahi": ">= 5",
+            "m-isi": ">= 15",
+            "m-nose": "",
+            "m-mood": "true",
+            "m-neuro": "",
+            "om-track": "\"Track 2: COMISA (Stabilise 1st)\"",
+            "om-primary": "\"Defer Sleep Restriction & Med Taper -> GP/Psych Mood Stabilisation First\"",
+            "om-sla": "\"Same-day (< 4h) PHQ-4 >= 9 Psych Safety Review\""
+          },
+          {
+            "_id": "m6-t3-airway-osa",
+            "m-red": "false",
+            "m-ohs": "false",
+            "m-ahi": "[5..29.9]",
+            "m-isi": "< 15",
+            "m-nose": "",
+            "m-mood": "",
+            "m-neuro": "false",
+            "om-track": "\"Track 3: Airway\"",
+            "om-primary": "\"CPAP Trial / BSDSM Custom MAD / ENT Nasendoscopy\"",
+            "om-sla": "\"Specialist / Dental / ENT appointment <= 21 days\""
+          },
+          {
+            "_id": "m7-t3-airway-nose",
+            "m-red": "false",
+            "m-ohs": "false",
+            "m-ahi": "< 5",
+            "m-isi": "< 15",
+            "m-nose": ">= 30",
+            "m-mood": "",
+            "m-neuro": "false",
+            "om-track": "\"Track 3: Airway\"",
+            "om-primary": "\"ENT Clinic Nasendoscopy & Nasal Airway Optimisation (NOSE >= 30)\"",
+            "om-sla": "\"ENT appointment <= 21 days\""
+          },
+          {
+            "_id": "m8-t4-neuro-exit",
+            "m-red": "false",
+            "m-ohs": "false",
+            "m-ahi": "< 5",
+            "m-isi": "",
+            "m-nose": "",
+            "m-mood": "",
+            "m-neuro": "true",
+            "om-track": "\"Track 4: Non-OSA\"",
+            "om-primary": "\"Direct Secondary Neurology / Sleep Lab Exit (vPSG / MSLT)\"",
+            "om-sla": "\"Expedited referral <= 48h of RBD1Q+ / Cataplexy / IH flag\""
+          },
+          {
+            "_id": "m9-t4-nonosa-std",
+            "m-red": "false",
+            "m-ohs": "false",
+            "m-ahi": "< 5",
+            "m-isi": "",
+            "m-nose": "< 30",
+            "m-mood": "",
+            "m-neuro": "false",
+            "om-track": "\"Track 4: Non-OSA\"",
+            "om-primary": "\"6-Wk CBT-I + IP Pharmacist Ferritin/RLS/Med Reset\"",
+            "om-sla": "\"Layer 1 start <= 7d; Wk 6-8 exit on remission\""
+          }
+        ],
+        "inputs": [
+          {
+            "id": "m-red",
+            "name": "Same-Day Red Flag",
+            "field": "triage.sameDayRedFlag"
+          },
+          {
+            "id": "m-ohs",
+            "name": "OHS Escalation",
+            "field": "safety.ohsEscalation"
+          },
+          {
+            "id": "m-ahi",
+            "name": "AHI (events/hr)",
+            "field": "diagnostics.ahi"
+          },
+          {
+            "id": "m-isi",
+            "name": "ISI Score",
+            "field": "scores.isi"
+          },
+          {
+            "id": "m-nose",
+            "name": "NOSE Score",
+            "field": "scores.nose"
+          },
+          {
+            "id": "m-mood",
+            "name": "Mood Safety Hold",
+            "field": "triage.moodSafetyHold"
+          },
+          {
+            "id": "m-neuro",
+            "name": "Neuro/Sleep Lab Flag",
+            "field": "triage.neuroDirectFlag"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "om-track",
+            "name": "Assigned Track",
+            "field": "mdt.assignedTrack"
+          },
+          {
+            "id": "om-primary",
+            "name": "Stage 4 Primary Protocol",
+            "field": "mdt.primaryProtocol"
+          },
+          {
+            "id": "om-sla",
+            "name": "Governance SLA & Escalation",
+            "field": "mdt.governanceSla"
+          }
+        ],
+        "passThrough": false,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      },
+      "id": "node-stage3-mdt-split",
+      "name": "Stage 3: Weekly Virtual MDT & 4-Track Split",
+      "position": {
+        "x": 980,
+        "y": 140
+      }
+    },
+    {
+      "type": "decisionTableNode",
+      "content": {
+        "hitPolicy": "first",
+        "rules": [
+          {
+            "_id": "ex-ch1",
+            "e-chan": "\"Ch 1: gp.verada.clinic\"",
+            "e-stable": "true",
+            "oe-dest": "\"Verada GP Return (gp.verada.clinic)\"",
+            "oe-pack": "\"Shared EHR summary + 6-12m PIFU (1-2 review slots)\"",
+            "oe-sla": "\"<= 48h of MDT sign-off\""
+          },
+          {
+            "_id": "ex-ch2",
+            "e-chan": "\"Ch 2: sleep.verada.clinic\"",
+            "e-stable": "true",
+            "oe-dest": "\"NHS / External GP Handover\"",
+            "oe-pack": "\"NICE NG202 diagnostic & CPAP pack + optional 6-12m PIFU\"",
+            "oe-sla": "\"<= 48h of MDT sign-off (with GP consent)\""
+          },
+          {
+            "_id": "ex-ch3",
+            "e-chan": "\"Ch 3: NHS e-RS / Insourcing\"",
+            "e-stable": "true",
+            "oe-dest": "\"NHS e-RS / Trust Discharge\"",
+            "oe-pack": "\"Structured e-RS outcome report, RTT clock close & NHS CPAP transfer\"",
+            "oe-sla": "\"<= 48h of MDT sign-off\""
+          },
+          {
+            "_id": "ex-hold",
+            "e-chan": "",
+            "e-stable": "false",
+            "oe-dest": "\"Remain in Active Stage 4 Care\"",
+            "oe-pack": "\"Continue titration / Wk 6 COMISA MDT re-review\"",
+            "oe-sla": "\"Scheduled review cycle\""
+          }
+        ],
+        "inputs": [
+          {
+            "id": "e-chan",
+            "name": "Acquisition Channel",
+            "field": "intake.channel"
+          },
+          {
+            "id": "e-stable",
+            "name": "Stable / Plan Set",
+            "field": "episode.isStable"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "oe-dest",
+            "name": "Exit Destination",
+            "field": "exit.destination"
+          },
+          {
+            "id": "oe-pack",
+            "name": "Handover & Safety Net",
+            "field": "exit.deliverable"
+          },
+          {
+            "id": "oe-sla",
+            "name": "Discharge SLA",
+            "field": "exit.sla"
+          }
+        ],
+        "passThrough": false,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      },
+      "id": "node-stage5-exit",
+      "name": "Stage 5: Origin-Matched Exit Manifold",
+      "position": {
+        "x": 660,
+        "y": 460
+      }
+    },
+    {
+      "type": "outputNode",
+      "content": {
+        "schema": ""
+      },
+      "id": "node-output",
+      "name": "VTX Governed Clinical Care Plan",
+      "position": {
+        "x": 1320,
+        "y": 300
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "sourceId": "node-input",
+      "targetId": "node-stage1-safety",
+      "type": "edge"
+    },
+    {
+      "id": "e2",
+      "sourceId": "node-stage1-safety",
+      "targetId": "node-stage2-ohs-labs",
+      "type": "edge"
+    },
+    {
+      "id": "e3",
+      "sourceId": "node-stage2-ohs-labs",
+      "targetId": "node-stage3-mdt-split",
+      "type": "edge"
+    },
+    {
+      "id": "e4",
+      "sourceId": "node-input",
+      "targetId": "node-stage5-exit",
+      "type": "edge"
+    },
+    {
+      "id": "e5",
+      "sourceId": "node-stage3-mdt-split",
+      "targetId": "node-output",
+      "type": "edge"
+    },
+    {
+      "id": "e6",
+      "sourceId": "node-stage5-exit",
+      "targetId": "node-output",
+      "type": "edge"
+    }
+  ]
+}
