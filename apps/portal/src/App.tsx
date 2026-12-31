@@ -14,7 +14,7 @@ import { Plans } from "./mdt/Plans";
 import { Team } from "./mdt/Team";
 
 const Pathways = lazy(() => import("./pathways").then((m) => ({ default: m.Pathways })));
-const pathways = (me?: Me) => <Suspense fallback={<p className="p-6 text-sm text-soft">Loading the rule editor…</p>}><Pathways {...(me ? { me } : {})} /></Suspense>;
+const pathways = (me: Me) => <Suspense fallback={<p className="p-6 text-sm text-soft">Loading the rule editor…</p>}><Pathways me={me} /></Suspense>;
 
 interface Route {
   path: string; label: string; permission: Permission; element: ReactNode; fullWidth?: boolean;
@@ -34,6 +34,8 @@ const routes = (me: Me): Route[] => [
   { path: "/keys", label: me.permissions.includes("key:issue-code") ? "Enrolment codes" : "Security keys", permission: me.permissions.includes("key:issue-code") ? "key:issue-code" : "key:enrol", element: <SecurityKeys me={me} />, section: "Clinical governance" },
   { path: "/audit", label: "Audit ledger", permission: "audit:read", element: <AuditLog />, section: "Clinical governance" },
 ];
+
+const initials = (name: string) => { const w = name.replace(/^(Dr|Mr|Mrs|Ms|Miss|Prof) /, "").split(" "); return (w[0]![0]! + (w.length > 1 ? w.at(-1)![0]! : "")).toUpperCase(); };
 
 function useHash() {
   const read = () => window.location.hash.slice(1);
@@ -57,7 +59,6 @@ function SignIn({ onDone }: { onDone: (m: Me) => void }) {
             <span>{u.name}</span><span className="text-xs font-normal text-soft">{u.jobTitle} · {u.registration}</span>
           </Button>
         ))}
-        <p className="pt-2 text-sm"><a className="text-plum-600 underline underline-offset-2" href="#/pathways">Open the pathway configurator without signing in</a></p>
       </Card>
     </main>
   );
@@ -73,8 +74,6 @@ export function App() {
     if (canReview) get<{ status: string }[]>("/governance/reviews").then((q) => setWaiting(q.filter((r) => r.status === "PENDING_CSO_REVIEW").length), () => setWaiting(0));
   }, [canReview, hash]);
   if (me === undefined) return null;
-  // The configurator runs in the browser on made-up patients, so it also opens without signing in or an API.
-  if (me === null && hash.startsWith("/pathways")) return pathways();
   if (me === null) return <SignIn onDone={setMe} />;
 
   const menu = routes(me).filter((r) => me.permissions.includes(r.permission));
@@ -86,7 +85,7 @@ export function App() {
 
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
-      <nav aria-label="Main" className="shrink-0 border-b border-line bg-white md:sticky md:top-0 md:h-screen md:w-56 md:overflow-y-auto md:border-r md:border-b-0">
+      <nav aria-label="Main" className="shrink-0 border-b border-line bg-white md:sticky md:top-0 md:h-screen md:flex md:w-56 md:flex-col md:overflow-y-auto md:border-r md:border-b-0">
         <p className="px-5 pt-5 pb-2"><img src={logo} alt="Verada" className="h-12 md:h-24" /></p>
         <div className="flex flex-wrap gap-x-4 p-3 md:block md:space-y-6">
           {sections.map((s) => (
@@ -103,6 +102,10 @@ export function App() {
               </ul>
             </div>
           ))}
+        </div>
+        <div className="mt-auto hidden items-center gap-3 border-t border-line p-4 md:flex">
+          <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-plum-50 text-sm font-semibold text-plum-600">{initials(me.name)}</span>
+          <p className="min-w-0 text-xs text-soft"><b className="block text-sm font-semibold text-ink">{me.name}</b>{me.jobTitle}<br />{me.registration}</p>
         </div>
       </nav>
       <div className="min-w-0 flex-1">

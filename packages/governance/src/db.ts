@@ -21,8 +21,13 @@ export async function wrapPglite(lite: PGlite): Promise<Db> {
   await lite.exec(SCHEMA);
   return {
     query: async <T>(sql: string, params: unknown[] = []) => (await lite.query<T>(sql, params)).rows,
-    tx: (fn) => lite.transaction((t) =>
-      fn({ query: async <T>(sql: string, params: unknown[] = []) => (await t.query<T>(sql, params)).rows })) as never,
+    tx: async (fn) => {
+      const out = await lite.transaction((t) =>
+        fn({ query: async <T>(sql: string, params: unknown[] = []) => (await t.query<T>(sql, params)).rows }));
+      // PGlite 0.6.4 does not write a commit to browser storage by itself, so a page refresh would lose it.
+      await lite.syncToFs();
+      return out as never;
+    },
     close: () => lite.close(),
   };
 }

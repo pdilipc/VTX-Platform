@@ -7,6 +7,7 @@ import { StubEhr } from "./ehr-stub.js";
 import { buildApp } from "./app.js";
 import { loadMdtDemo } from "./mdt-demo.js";
 import { loadDemoData } from "./demo-data.js";
+import { loadExamplePathways } from "./authored-routes.js";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const env = process.env;
@@ -32,6 +33,7 @@ const app = await buildApp({
 });
 await loadDemoData(db, join(root, "rules/drafts"));
 await loadMdtDemo(db, ehr);
+await loadExamplePathways(db);
 let sweeping = false;
 setInterval(() => {
   if (sweeping) return;

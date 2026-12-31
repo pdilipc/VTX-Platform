@@ -8,3 +8,4 @@ coverage/
 *.log
 .vtx-dev/
 dist-preview/
+dist-demo/

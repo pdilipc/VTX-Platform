@@ -51,9 +51,10 @@ Do the sign-off above, but first open Production rules as Dr R. Patel and choose
 The signed Virtual Ward and Sleep rules show as blocked. That is intended: see the known defects below and `docs/adr/0008-production-runtime-and-rollback.md`.
 `node apps/api/scripts/bench-runtime.mjs` times the runtime after a build.
 
-### Put the pathway pages on Vercel
+### Put VTX on Vercel
 Import the GitHub repository in Vercel and press Deploy. `vercel.json` holds every setting. Vercel then rebuilds after each push to `main`.
-It shows the pathway pages only, without sign-in. Pathways are kept in each visitor's own browser. The full platform (sign-in, MDT, patient records) is not on Vercel: it needs the API and a database, and test sign-in must never be public.
+It is the whole portal with made-up patients, staff and example pathways. There is no server: the API, rules engine and database run in the page (`apps/portal/demo`), and each visitor's changes stay in their own browser. Never enter real patient information. To start again, clear the site's data in the browser. Live use needs the real API, a database and staff sign-in.
+To see the same thing locally: `pnpm --filter @vtx/portal build:demo`, then serve `apps/portal/dist-demo`.
 
 ### Write a pathway, or upload one from Excel (synthetic data)
 1. Sign in as Dr S. Banerjee, open Pathways and press New pathway. Start blank, from an Excel or JSON file, or from a copy of Virtual Ward.

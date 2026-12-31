@@ -106,6 +106,9 @@ importers:
       '@tailwindcss/vite':
         specifier: 4.3.5
         version: 4.3.5(vite@6.4.6(@types/node@22.20.8)(jiti@2.7.0)(lightningcss@1.33.0))
+      '@types/node':
+        specifier: ^22.20.8
+        version: 22.20.8
       '@types/react':
         specifier: ^18.3.0
         version: 18.3.33
@@ -118,6 +121,9 @@ importers:
       '@vtx/governance':
         specifier: workspace:*
         version: link:../../packages/governance
+      ajv:
+        specifier: ^8.17.1
+        version: 8.21.0
       tailwindcss:
         specifier: 4.3.5
         version: 4.3.5

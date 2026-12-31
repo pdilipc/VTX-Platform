@@ -2,8 +2,8 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "pnpm install --frozen-lockfile",
-  "buildCommand": "pnpm exec turbo run build --filter=@vtx/portal^... && pnpm --filter @vtx/portal build:preview",
-  "outputDirectory": "apps/portal/dist-preview",
+  "buildCommand": "pnpm exec turbo run build --filter=@vtx/portal^... && pnpm --filter @vtx/portal build:demo",
+  "outputDirectory": "apps/portal/dist-demo",
   "headers": [
     {
       "source": "/(.*)",

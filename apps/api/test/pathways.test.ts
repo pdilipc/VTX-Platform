@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { openPglite, type Db, type ReleasePublisher } from "@vtx/governance";
 import { graphHash, type JdmGraph } from "@vtx/rules-core";
 import { buildApp } from "../src/app.js";
+import { loadExamplePathways } from "../src/authored-routes.js";
 import { loadDemoData } from "../src/demo-data.js";
 
 const rules = (p: string) => fileURLToPath(new URL(`../../../rules/${p}`, import.meta.url));
@@ -171,5 +172,14 @@ describe("pathways a clinician writes", () => {
     expect((await (await as("u-hub")).get(url)).status).toBe(404);
     // Not in the governed rule store, so it cannot be submitted.
     expect((await author.post(`/api/v1/pathways/${first.body.id}/versions/1.0.0/submit`, { hazardLogId: "HAZ-VTX-003", safetyRationale: "A long enough rationale." })).status).toBe(404);
+  });
+  it("load the examples once, and leave one that was edited alone", async () => {
+    await loadExamplePathways(db);
+    const author = await as("u-banerjee"), one = `${url}/EXAMPLE-HEART-FAILURE`;
+    const { content } = (await author.get(one)).body;
+    expect((await author.post(`${one}/save`, { content: { ...content, purpose: "Changed by a clinician." }, openedVersion: 1 })).body.version).toBe(2);
+    await loadExamplePathways(db);
+    expect((await author.get(one)).body).toMatchObject({ version: 2, content: { purpose: "Changed by a clinician." } });
+    expect((await author.get(url)).body.filter((p: any) => p.id.startsWith("EXAMPLE-"))).toHaveLength(3);
   });
 });

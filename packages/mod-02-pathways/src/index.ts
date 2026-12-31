@@ -10,6 +10,7 @@ export const pathways = [virtualWard, sleep];
 export * from "./graph-policy.js";
 export * from "./check-in.js";
 export * from "./authored.js";
+export * from "./examples.js";
 export const pathwayFor = (ruleId: string) => pathways.find((p) => p.ruleId === ruleId);
 export * from "./spreadsheet.js";
 export * from "./excel.js";

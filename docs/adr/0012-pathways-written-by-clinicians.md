@@ -19,3 +19,7 @@ Files with formulas, dates, merged cells or repeated headings are refused, with 
 - Sending a written pathway to the Clinical Safety Officer. There is no route for it, so a written pathway cannot go live.
 - Running the CIFU schedule for patients.
 - Each patient's own thresholds in a written pathway.
+
+## Added in session 7
+- Three finished examples load on test systems only (`packages/mod-02-pathways/src/examples.ts`). They stay drafts. Their limits are not approved for care.
+- The hosted demo runs the real API routes and SQL in the page instead of on a public server. The demo's releases are recorded but not written to a signed Git repository.

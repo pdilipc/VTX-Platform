@@ -4,7 +4,7 @@
  */
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { appendAudit, GovernanceError, requirePermission, RULE_OWNER_ORG, type Db, type Permission, type Queryable } from "@vtx/governance";
-import { authoredShapeProblem, pathwayFor, type AuthoredPathway } from "@vtx/mod-02-pathways";
+import { authoredShapeProblem, examplePathways, pathwayFor, type AuthoredPathway } from "@vtx/mod-02-pathways";
 import { canonicalSha256, normaliseJdmGraph } from "@vtx/rules-core";
 import type { Session } from "./auth.js";
 
@@ -26,6 +26,16 @@ export const createAuthoredTables = (db: Db) => db.tx(async (q) => {
 });
 
 const COLUMNS = `pathway_id AS id, version, content, saved_by AS "savedBy", saved_at AS "savedAt"`;
+
+/** Test systems only. Adds each finished example once, and never touches one that somebody has since edited. */
+export const loadExamplePathways = (db: Db) => db.tx(async (q) => {
+  for (const { id, content } of examplePathways()) {
+    const clean = { ...content, graph: normaliseJdmGraph(content.graph) };
+    await q.query(`INSERT INTO authored_pathways (pathway_id, version, owner_org, content, sha256, saved_by, saved_at)
+      SELECT $1::text, 1, $2, $3::text::jsonb, $4, $5::text::jsonb, $6 WHERE NOT EXISTS (SELECT 1 FROM authored_pathways WHERE pathway_id = $1::text)`,
+      [id, RULE_OWNER_ORG, JSON.stringify(clean), canonicalSha256(clean), JSON.stringify({ name: "VTX examples", registration: "DEMO" }), new Date().toISOString()]);
+  }
+});
 
 export function registerAuthoredRoutes(app: FastifyInstance, d: { db: Db; sessionOf: (r: FastifyRequest) => Session }) {
   const base = "/api/v1/authored-pathways";
