@@ -32,6 +32,9 @@ importers:
       '@vtx/mod-01-mdt':
         specifier: workspace:*
         version: link:../../packages/mod-01-mdt
+      '@vtx/mod-02-pathways':
+        specifier: workspace:*
+        version: link:../../packages/mod-02-pathways
       '@vtx/rules-core':
         specifier: workspace:*
         version: link:../../packages/rules-core
@@ -57,9 +60,15 @@ importers:
 
   apps/portal:
     dependencies:
+      '@fontsource-variable/inter':
+        specifier: ^5.2.0
+        version: 5.3.2
       '@gorules/jdm-editor':
         specifier: 1.52.0
         version: 1.52.0(@types/node@22.20.8)(@types/react@18.3.33)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@gorules/zen-engine-wasm':
+        specifier: 0.23.1
+        version: 0.23.1
       '@gorules/zen-engine-wasm32-wasip1':
         specifier: 2.1.12
         version: 2.1.12
@@ -69,6 +78,9 @@ importers:
       '@simplewebauthn/browser':
         specifier: 14.2.0
         version: 14.2.0
+      '@vtx/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@vtx/mod-01-mdt':
         specifier: workspace:*
         version: link:../../packages/mod-01-mdt
@@ -87,6 +99,9 @@ importers:
       react-dom:
         specifier: ^18.3.1
         version: 18.3.1(react@18.3.1)
+      reactflow:
+        specifier: 11.11.4
+        version: 11.11.4(@types/react@18.3.33)(immer@10.1.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
     devDependencies:
       '@tailwindcss/vite':
         specifier: 4.3.5
@@ -152,6 +167,9 @@ importers:
       '@vtx/governance':
         specifier: workspace:*
         version: link:../governance
+      '@vtx/mod-02-pathways':
+        specifier: workspace:*
+        version: link:../mod-02-pathways
     devDependencies:
       '@types/node':
         specifier: ^22.0.0
@@ -168,6 +186,9 @@ importers:
       '@vtx/rules-core':
         specifier: workspace:*
         version: link:../rules-core
+      exceljs:
+        specifier: 4.4.0
+        version: 4.4.0
     devDependencies:
       '@gorules/zen-engine':
         specifier: 2.1.12
@@ -569,6 +590,9 @@ packages:
 
   '@fastify/proxy-addr@5.1.3':
     resolution: {integrity: sha512-ptgIgB+abBNTs5lsKNvFaKMCauPaTOE6ZIjxJr3FxCLehmYQQKYGg4srwwNICR9QQlFrYw59jWAo+i9GalVCaw==}
+
+  '@fontsource-variable/inter@5.3.2':
+    resolution: {integrity: sha512-uCZvVMkXSHx/ZIfx4ahVFFH1iyI+Lm2utPI5X12NXXfoAjWBm50tC6N9clm5vBrAl0Fm0sa5Vrnr1qYGcEs67A==}
 
   '@gorules/jdm-editor@1.52.0':
     resolution: {integrity: sha512-NaTOQvPNGhZOxn+Zp0oyyVc1fJOeRlSTz5KBRu33RKBh9Zu3pYVSNIyCsEm03u8mWA5zvsOBBk5GtOuzwu3ecw==}
@@ -3442,6 +3466,8 @@ snapshots:
     dependencies:
       '@fastify/forwarded': 3.1.2
       ipaddr.js: 2.5.0
+
+  '@fontsource-variable/inter@5.3.2': {}
 
   '@gorules/jdm-editor@1.52.0(@types/node@22.20.8)(@types/react@18.3.33)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:

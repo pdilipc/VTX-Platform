@@ -1,23 +1,27 @@
 @import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@vtx/ui/tokens.css";
 
-/* Verada plum palette (D3), from packages/ui. Status colours are for clinical alert tiers and review state only. */
+/* Values live in packages/ui/src/tokens.css. Status colours are for clinical alert tiers and review state only. */
 @theme {
-  --color-plum-900: #4A1030;
-  --color-plum-600: #C2185B;
-  --color-plum-300: #F48FB1;
-  --color-plum-50: #FDF3F7;
-  --color-plum-25: #F7F2F5;
-  --color-line: #E6D9E0;
-  --color-ink: #2B1420;
-  --color-soft: #6B5561;
+  --color-plum-900: #24262B;
+  --color-plum-700: #8B0059;
+  --color-plum-600: #AE0070;
+  --color-plum-300: #E3A5C8;
+  --color-plum-50: #FBF1F6;
+  --color-plum-25: #F6F7F8;
+  --color-line: #DFE1E5;
+  --color-ink: #24262B;
+  --color-soft: #5A5F69;
   --color-ok: #2E7D32;
   --color-ok-bg: #E8F3E9;
-  --color-bad: #B3261E;
-  --color-bad-bg: #FBEAE9;
+  --color-bad: #BA1A1A;
+  --color-bad-bg: #FFEDEA;
   --color-warn: #8A5200;
   --color-warn-bg: #FDF1DF;
+  --font-sans: "Inter Variable", system-ui, sans-serif;
 }
-body { margin: 0; background: var(--color-plum-25); color: var(--color-ink); font-family: system-ui, sans-serif; }
+body { margin: 0; background: #fff; color: var(--color-ink); font-family: var(--vtx-font); }
 :focus-visible { outline: 3px solid var(--color-plum-600); outline-offset: 2px; }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; }

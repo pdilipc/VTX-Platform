@@ -1,6 +1,6 @@
 import { getPath, setPath, type InputField, type Json, type OutcomeKind, type PathwayDefinition, type PathwayRun } from "@vtx/mod-02-pathways";
 
-const TONE: Record<OutcomeKind, { tone: string; icon: string }> = {
+export const TONE: Record<OutcomeKind, { tone: string; icon: string }> = {
   RED_ALERT: { tone: "red", icon: "▲" },
   TRACK_URGENT: { tone: "red", icon: "▲" },
   AMBER_ALERT: { tone: "amber", icon: "◆" },
@@ -17,7 +17,7 @@ export function RunPanel({ pathway, input, onInput, run, error, signed, onOpenNo
   const groups = [...new Set(pathway.fields.map((f) => f.group))];
   const chosen = pathway.patients.find((p) => JSON.stringify(p.input) === JSON.stringify(input));
   return (
-    <aside className="pw-run" aria-label="Run a test patient">
+    <div className="pw-run">
       <div className="pw-field">
         <label htmlFor="pw-patient">Test patient</label>
         <select id="pw-patient" value={chosen?.name ?? ""} onChange={(e) => onInput(pathway.patients.find((p) => p.name === e.target.value)!.input)}>
@@ -41,7 +41,7 @@ export function RunPanel({ pathway, input, onInput, run, error, signed, onOpenNo
           ))}
         </fieldset>
       ))}
-    </aside>
+    </div>
   );
 }
 
@@ -74,13 +74,15 @@ function Result({ run, error, onOpenNode }: { run?: PathwayRun; error?: string; 
 
 function Field({ field, value, onChange }: { field: InputField; value: unknown; onChange: (v: unknown) => void }) {
   const id = `pw-${field.path}`;
-  if (field.kind === "boolean")
+  if (field.kind === "boolean" && (field.path.startsWith("patient.has")))
     return <div className="pw-check"><input id={id} type="checkbox" checked={value === true} onChange={(e) => onChange(e.target.checked)} /><label htmlFor={id}>{field.label}</label></div>;
   return (
     <div className="pw-row">
       <label htmlFor={id}>{field.label}</label>
-      {field.kind === "choice" ? (
-        <select id={id} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)}>{field.options.map((o) => <option key={o}>{o}</option>)}</select>
+      {field.kind === "boolean" ? (
+        <select id={id} value={String(value ?? "")} onChange={(e) => onChange(e.target.value === "" ? null : e.target.value === "true")}><option value="">missing</option><option value="true">Yes</option><option value="false">No</option></select>
+      ) : field.kind === "choice" ? (
+        <select id={id} value={String(value ?? "")} onChange={(e) => onChange(e.target.value || null)}><option value="">missing</option>{field.options.map((o) => <option key={o}>{o}</option>)}</select>
       ) : (
         <span className="pw-num">
           <input id={id} type="number" inputMode="decimal" step={field.step ?? 1} placeholder="missing"

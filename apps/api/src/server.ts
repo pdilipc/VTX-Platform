@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createDevReleaseRepo, GitReleasePublisher, openPglite, openPostgres } from "@vtx/governance";
 import { sweepQueues } from "@vtx/mod-01-mdt";
+import { StubEhr } from "./ehr-stub.js";
 import { buildApp } from "./app.js";
 import { loadMdtDemo } from "./mdt-demo.js";
 import { loadDemoData } from "./demo-data.js";
@@ -23,13 +24,14 @@ const publisher = new GitReleasePublisher({
   dir: env.VTX_RELEASE_REPO_DIR ?? createDevReleaseRepo(devDir),
   ...(env.VTX_RELEASE_REMOTE ? { remote: env.VTX_RELEASE_REMOTE } : {}),
 });
+const ehr = new StubEhr(); // replaced by MOD-09
 const app = await buildApp({
   releasedRulesDir: env.VTX_RELEASED_RULES_DIR ?? join(root, "rules/released"),
-  db, publisher, devSignIn: true,
+  db, publisher, devSignIn: true, ehr, draftRulesDir: join(root, "rules/drafts"),
   rp: { rpId: env.VTX_RP_ID ?? "localhost", origin: env.VTX_ORIGIN ?? "http://localhost:5173" },
 });
 await loadDemoData(db, join(root, "rules/drafts"));
-await loadMdtDemo(db);
+await loadMdtDemo(db, ehr);
 let sweeping = false;
 setInterval(() => {
   if (sweeping) return;

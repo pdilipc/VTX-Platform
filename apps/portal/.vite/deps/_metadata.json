@@ -1,0 +1,40 @@
+{
+  "hash": "f146999a",
+  "configHash": "ec25d1b2",
+  "lockfileHash": "93f7e0c5",
+  "browserHash": "8b40c205",
+  "optimized": {
+    "react/jsx-dev-runtime": {
+      "src": "../../../../node_modules/.pnpm/react@18.3.1/node_modules/react/jsx-dev-runtime.js",
+      "file": "react_jsx-dev-runtime.js",
+      "fileHash": "9818c53f",
+      "needsInterop": true
+    },
+    "react": {
+      "src": "../../../../node_modules/.pnpm/react@18.3.1/node_modules/react/index.js",
+      "file": "react.js",
+      "fileHash": "71127872",
+      "needsInterop": true
+    },
+    "react-dom/client": {
+      "src": "../../../../node_modules/.pnpm/react-dom@18.3.1_react@18.3.1/node_modules/react-dom/client.js",
+      "file": "react-dom_client.js",
+      "fileHash": "b6f7700a",
+      "needsInterop": true
+    },
+    "@simplewebauthn/browser": {
+      "src": "../../../../node_modules/.pnpm/@simplewebauthn+browser@14.2.0/node_modules/@simplewebauthn/browser/esm/index.js",
+      "file": "@simplewebauthn_browser.js",
+      "fileHash": "fadf3192",
+      "needsInterop": false
+    }
+  },
+  "chunks": {
+    "chunk-KMA4D4VO": {
+      "file": "chunk-KMA4D4VO.js"
+    },
+    "chunk-BUSYA2B4": {
+      "file": "chunk-BUSYA2B4.js"
+    }
+  }
+}

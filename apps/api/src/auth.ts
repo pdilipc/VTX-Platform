@@ -23,7 +23,10 @@ export const DEV_STAFF: StaffUser[] = [
   { userId: "u-coord", name: "Demo MDT Coordinator", registration: "DEMO-0005", jobTitle: "MDT and Care Coordinator", orgIds: ["verada-clinics-ltd"], roles: ["MDT_COORDINATOR"] },
   { userId: "u-sleep-a", name: "Demo Sleep Physician A", registration: "GMC-0000001", jobTitle: "Sleep Physician", orgIds: ["verada-clinics-ltd"], roles: ["MDT_CLINICIAN"] },
   { userId: "u-sleep-b", name: "Demo Sleep Physician B", registration: "GMC-0000002", jobTitle: "Sleep Physician", orgIds: ["verada-clinics-ltd"], roles: ["MDT_CLINICIAN"] },
+  { userId: "u-ward-md", name: "Demo Virtual Ward Doctor", registration: "GMC-0000004", jobTitle: "Virtual Ward Doctor", orgIds: ["verada-clinics-ltd"], roles: ["MDT_CLINICIAN"] },
   { userId: "u-pharm", name: "Demo Prescribing Pharmacist", registration: "GPhC-0000001", jobTitle: "Independent Prescriber Pharmacist", orgIds: ["verada-clinics-ltd"], roles: ["MDT_CLINICIAN"] },
+  { userId: "u-physio", name: "Demo Sleep Physiologist", registration: "DEMO-0007", jobTitle: "Sleep Physiologist", orgIds: ["verada-clinics-ltd"], roles: ["MDT_CLINICIAN"] },
+  { userId: "u-phleb", name: "Demo Phlebotomist", registration: "DEMO-0008", jobTitle: "Phlebotomist", orgIds: ["verada-clinics-ltd"], roles: ["MDT_CLINICIAN"] },
   { userId: "u-admin", name: "Demo Platform Admin", registration: "DEMO-0003", jobTitle: "Platform Admin", orgIds: ["verada-health-ltd"], roles: ["PLATFORM_ADMIN"] },
   { userId: "u-hca", name: "Demo Visiting HCA", registration: "DEMO-0004", jobTitle: "Visiting HCA", orgIds: ["verada-clinics-ltd"], roles: ["VISITING_HCA"] },
 ];

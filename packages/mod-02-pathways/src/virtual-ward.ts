@@ -11,17 +11,19 @@ const p = (spo2: number | null, rr: number | null, hr: number | null, plan?: Pla
 
 const TIERS = { RED_ALERT: "Red alert", AMBER_ALERT: "Amber alert", GREEN_STABLE: "Green, stable" } as const;
 
-function interpret(out: Json, _input: Json, problems: Parameters<PathwayDefinition["interpret"]>[2]): Outcome {
+/** Reads alert.tier, alert.action and alert.sla. Used by Virtual Ward and by every pathway a clinician writes. */
+export function interpretAlert(out: Json, _input: Json, problems: Parameters<PathwayDefinition["interpret"]>[2]): Outcome {
   const tier = out.alert?.tier as keyof typeof TIERS | undefined;
   const details = [];
   if (out.effective) details.push({ label: "Thresholds used", value: `SpO2 red at ${out.effective.spo2Red}% or below, RR amber at ${out.effective.rrAmber} or above` });
   const cautions: string[] = [];
   if (out.governance?.overrideBlocked) cautions.push("This patient's own thresholds are outside the CSO limits, so they were blocked and the standard ones used. Escalate to the ward doctor.");
-  const readings = problems.filter((x) => x.path.startsWith("telemetry."));
+  // A gap in the patient's own thresholds falls back to the standard ones. Any other gap counts.
+  const readings = problems.filter((x) => !/^patient\.(hasCustomThresholds$|customThresholds\.)/.test(x.path));
 
   if (tier === "RED_ALERT" || tier === "AMBER_ALERT") {
     if (readings.length) cautions.push(`Judged on incomplete readings: ${describeProblems(readings)}.`);
-    return { kind: tier, label: TIERS[tier], action: out.alert.action, sla: out.alert.sla, decidedBy: "RULE", details, cautions };
+    return { kind: tier, label: TIERS[tier], action: out.alert.action || "No action written for this row.", sla: out.alert.sla, decidedBy: "RULE", details, cautions };
   }
   if (tier !== "GREEN_STABLE" || readings.length) {
     return {
@@ -31,7 +33,7 @@ function interpret(out: Json, _input: Json, problems: Parameters<PathwayDefiniti
         : "No rule row matched this patient. A clinician must review.",
     };
   }
-  return { kind: tier, label: TIERS[tier], action: out.alert.action, sla: out.alert.sla, decidedBy: "RULE", details, cautions };
+  return { kind: tier, label: TIERS[tier], action: out.alert.action || "No action written for this row.", sla: out.alert.sla, decidedBy: "RULE", details, cautions };
 }
 
 const c = (n: number, name: string, hazardId: string, input: Json, expected: string, passes: SafetyCase["passes"]): SafetyCase =>
@@ -78,6 +80,13 @@ export const virtualWard: PathwayDefinition = {
     c(12, "SpO2 missing, respiratory rate 30", "HAZ-VTX-006", p(null, 30, 80), "Red alert, not hidden by the gap", is("RED_ALERT")),
     c(13, "SpO2 of 970 from a faulty device", "HAZ-VTX-006", p(970, 16, 80), "Hold for review", is("HOLD")),
     c(14, "Respiratory rate 6, others normal", "HAZ-VTX-006", p(97, 6, 80), "Not green (NEWS2 scores RR 8 or below as 3, its highest)", (o) => o.kind !== "GREEN_STABLE"),
+    c(15, "SpO2 94, top of the amber band", "HAZ-VTX-003", p(94, 16, 80), "Amber alert", is("AMBER_ALERT")),
+    c(16, "SpO2 95, just above the amber band", "HAZ-VTX-003", p(95, 16, 80), "Green, stable", is("GREEN_STABLE")),
+    c(17, "Heart rate 44", "HAZ-VTX-003", p(97, 16, 44), "Amber alert", is("AMBER_ALERT")),
+    c(18, "Plan sets RR amber at 27 (above CSO limit), respiratory rate 23", "HAZ-VTX-003", p(97, 23, 80, { spo2Red: 90, rrAmber: 27 }), "Plan blocked, amber at the standard threshold",
+      (o, r) => o.kind === "AMBER_ALERT" && r.governance?.overrideBlocked === true),
+    c(19, "COPD plan 88%, SpO2 88", "HAZ-VTX-003", p(88, 16, 80, { spo2Red: 88, rrAmber: 22 }), "Red alert at the patient's own threshold", is("RED_ALERT")),
+    c(20, "Heart rate missing, others normal", "HAZ-VTX-006", p(97, 16, null), "Hold for review", is("HOLD")),
   ],
-  interpret,
+  interpret: interpretAlert,
 };

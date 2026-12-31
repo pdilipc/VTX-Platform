@@ -50,18 +50,18 @@ export function ReviewPage({ ruleId, version }: { ruleId: string; version: strin
 
   return (
     <div className="space-y-5">
-      <a href="#/reviews" className="text-sm text-plum-600 underline underline-offset-2">Back to the review queue</a>
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <a href="#/reviews" className="block text-sm text-plum-600 underline underline-offset-2">Back to the review queue</a>
+      <Card className="flex flex-wrap items-center justify-between gap-3">
         <Title sub={r.live ? `${r.csoApproval ? `v${r.live.semanticVersion}, which it replaced,` : `Live v${r.live.semanticVersion}`} compared with ${r.csoApproval ? "" : "candidate "}v${r.semanticVersion}` : `v${r.semanticVersion}, with no live version to compare`}>{r.ruleId}</Title>
         <div className="flex flex-wrap gap-2"><Chip tone={r.status === "APPROVED_ACTIVE" ? "ok" : "warn"}>{r.status}</Chip><Chip wrap>{summary(r)}</Chip></div>
-      </div>
-      <div className="grid grid-cols-1 items-start gap-5 min-[1500px]:grid-cols-[minmax(0,1fr)_24rem]">
+      </Card>
+      <div className="grid grid-cols-1 items-start gap-5 min-[1200px]:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="space-y-4">
           {r.diff.identical && <Note tone="warn">The clinical logic is identical to the live version.</Note>}
           {g.changed && <Note tone="warn"><b>Guardrail envelope changed:</b> {range(g.before)} → {range(g.after)}</Note>}
           <DiffView diff={r.diff} />
         </div>
-        <Card className="space-y-4 min-[1500px]:sticky min-[1500px]:top-5">
+        <Card className="space-y-4 min-[1200px]:sticky min-[1200px]:top-5">
           <h2 className="font-semibold">Safety evidence and sign-off</h2>
           <dl className="grid grid-cols-[6rem_1fr] gap-y-2 text-sm [&>dt]:text-soft">
             <dt>Author</dt><dd>{r.authoredBy.name} ({r.authoredBy.registration})</dd>

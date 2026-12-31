@@ -1,10 +1,18 @@
-/* Verada plum palette (D3) */
+/* Verada portal design: plain white and grey, with magenta only for actions and the current page.
+   The plum names are kept so that every module picks up new values. */
 :root {
-  --vtx-plum-900: #4A1030;
-  --vtx-plum-600: #C2185B;
-  --vtx-plum-300: #F48FB1;
-  --vtx-plum-50:  #FDF3F7;
-  --vtx-plum-25:  #F7F2F5;
+  --vtx-plum-900: #24262B;  /* headings */
+  --vtx-plum-700: #8B0059;  /* links, hover */
+  --vtx-plum-600: #AE0070;  /* main action, current page, focus */
+  --vtx-plum-300: #E3A5C8;
+  --vtx-plum-50:  #FBF1F6;  /* selected */
+  --vtx-plum-25:  #F6F7F8;  /* quiet fill inside a card */
+  --vtx-line:     #DFE1E5;
+  --vtx-ink:      #24262B;
+  --vtx-soft:     #5A5F69;
+  --vtx-outline:  #858A94;  /* edges of fields */
+  --vtx-font:     "Inter Variable", system-ui, sans-serif;
+  /* Clinical status only. Always shown with a word or an icon, because magenta and red are close. */
   --vtx-status-red: #B3261E;
   --vtx-status-amber: #B26A00;
   --vtx-status-green: #2E7D32;

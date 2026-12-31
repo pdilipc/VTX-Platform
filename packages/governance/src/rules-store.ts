@@ -98,8 +98,12 @@ export function toEnvelope(v: RuleVersion): VtxRuleEnvelope {
   };
 }
 
-/** Loads signed envelopes from rules/released. Fails closed on a bad hash. The highest version of each rule goes live. */
-export async function importReleased(db: Db, envelopes: VtxRuleEnvelope[]): Promise<void> {
+/**
+ * Loads signed envelopes from rules/released. Fails closed on a bad hash. The highest version of each rule goes live.
+ * An envelope does not say which graph its simulator tested, so an imported rule cannot run on patients (see runProblem).
+ * `testedHere` is for demo data whose suite the caller has just run on these exact graphs.
+ */
+export async function importReleased(db: Db, envelopes: VtxRuleEnvelope[], opts: { testedHere?: boolean } = {}): Promise<void> {
   const hashes = envelopes.map((e) => { assertRuleRef(e.ruleId, e.semanticVersion); return assertEnvelopeIntegrity(e); });
   await db.tx(async (q) => {
     for (const [i, env] of envelopes.entries()) {
@@ -115,7 +119,7 @@ export async function importReleased(db: Db, envelopes: VtxRuleEnvelope[]): Prom
         ruleId: env.ruleId, semanticVersion: env.semanticVersion, ownerOrg: RULE_OWNER_ORG, status: live ? "APPROVED_ACTIVE" : "SUPERSEDED",
         authoredBy: { name: a.authoredBy, registration: a.registration, role: a.role }, authoredAtUtc: a.authoredAtUtc, changeSummary: a.changeSummary,
         contributors: [a.registration], guardrailEnvelope: env.csoGuardrailEnvelope ?? null, jdmGraph: env.jdmGraph, jdmSha256: hashes[i]!,
-        verification: ver ? { ...ver, simulatorReportHash: ver.simulatorReportHash ?? "", jdmGraphSha256: null } : null,
+        verification: ver ? { ...ver, simulatorReportHash: ver.simulatorReportHash ?? "", jdmGraphSha256: opts.testedHere ? hashes[i]! : null } : null,
         hazardLogId: env.csoApproval!.hazardLogId, safetyRationale: null, submittedAtUtc: null, csoApproval: env.csoApproval!,
       });
       await appendAudit(q, {
@@ -137,6 +141,8 @@ async function insert(q: Queryable, v: RuleVersion): Promise<void> {
 
 export interface DraftInput {
   ruleId: string; semanticVersion: string; changeSummary: string; jdmGraph: JdmGraph; guardrailEnvelope?: CsoGuardrailEnvelope | null;
+  /** Hash of the draft the author started from, or null if the version must not exist yet. Stops one author overwriting another. */
+  expectedSha256?: string | null;
 }
 
 /** Creates or updates a draft (FR-13, FR-14). Editing clears earlier test evidence. */
@@ -147,6 +153,9 @@ export async function saveDraft(db: Db, author: StaffUser, input: DraftInput): P
   const role = author.roles.find((r) => r === "PATHWAY_AUTHOR" || r === "SPECIALTY_AUTHOR")!;
   return db.tx(async (q) => {
     const old = await findVersion(q, input.ruleId, input.semanticVersion, true);
+    if (input.expectedSha256 !== undefined && input.expectedSha256 !== (old?.jdmSha256 ?? null)) {
+      throw new GovernanceError(409, "CHANGED_SINCE_OPENED", "Someone else saved this rule after you opened it. Open the latest version and make your change there.");
+    }
     if (old && old.status !== "DRAFT" && old.status !== "VERIFIED") {
       throw new GovernanceError(409, "VERSION_LOCKED", `${input.ruleId} v${input.semanticVersion} is ${old.status} and cannot be edited. Start a new version.`);
     }
@@ -213,4 +222,15 @@ export async function submitForReview(db: Db, author: StaffUser, ruleId: string,
     });
     return getVersion(q, ruleId, semanticVersion);
   });
+}
+
+/**
+ * Why a signed version must not run on patients, or null when it may (FR-28). Checked before every
+ * evaluation and before a rollback. The stored graph is hashed again each time.
+ */
+export function runProblem(v: RuleVersion): string | null {
+  if (!v.csoApproval) return "It has no CSO approval.";
+  const actual = graphHash(v.jdmGraph);
+  if (actual !== v.jdmSha256 || actual !== v.csoApproval.jdmGraphSha256) return "Its graph does not match the hash the CSO signed.";
+  return evidenceProblem(v);
 }

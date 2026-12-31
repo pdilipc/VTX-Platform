@@ -121,7 +121,7 @@ CREATE TABLE IF NOT EXISTS enrolment_codes (
 );
 CREATE TABLE IF NOT EXISTS webauthn_challenges (
   id         text PRIMARY KEY,
-  kind       text NOT NULL CHECK (kind IN ('ENROL','SIGN_OFF')),
+  kind       text NOT NULL CHECK (kind IN ('ENROL','SIGN_OFF','ROLLBACK')),
   user_id    text NOT NULL,
   session_id text NOT NULL,
   challenge  text NOT NULL,
@@ -129,4 +129,35 @@ CREATE TABLE IF NOT EXISTS webauthn_challenges (
   expires_at timestamptz NOT NULL,
   used_at    timestamptz
 );
+-- Databases created before rollback existed have the narrower check.
+ALTER TABLE webauthn_challenges DROP CONSTRAINT IF EXISTS webauthn_challenges_kind_check;
+ALTER TABLE webauthn_challenges ADD CONSTRAINT webauthn_challenges_kind_check CHECK (kind IN ('ENROL','SIGN_OFF','ROLLBACK'));
+
+CREATE TABLE IF NOT EXISTS rollback_log (
+  id        text PRIMARY KEY,
+  rule_id   text NOT NULL,
+  evidence  jsonb NOT NULL,
+  at_utc    text NOT NULL
+);
+CREATE OR REPLACE TRIGGER append_only BEFORE UPDATE OR DELETE OR TRUNCATE ON rollback_log FOR EACH STATEMENT EXECUTE FUNCTION append_only();
+
+-- One row per patient decision, written before the electronic record is called, so an outage there loses nothing.
+CREATE TABLE IF NOT EXISTS rule_decisions (
+  seq              bigserial PRIMARY KEY,
+  decision_id      text NOT NULL UNIQUE,
+  org_id           text NOT NULL,
+  patient_ref      text NOT NULL,
+  rule_id          text NOT NULL,
+  semantic_version text NOT NULL,
+  jdm_sha256       text NOT NULL,
+  content          jsonb NOT NULL,
+  at_utc           text NOT NULL
+);
+CREATE OR REPLACE TRIGGER append_only BEFORE UPDATE OR DELETE OR TRUNCATE ON rule_decisions FOR EACH STATEMENT EXECUTE FUNCTION append_only();
+CREATE TABLE IF NOT EXISTS decision_records (
+  decision_id     text PRIMARY KEY REFERENCES rule_decisions (decision_id),
+  composition_uid text NOT NULL,
+  recorded_at     text NOT NULL
+);
+CREATE OR REPLACE TRIGGER append_only BEFORE UPDATE OR DELETE OR TRUNCATE ON decision_records FOR EACH STATEMENT EXECUTE FUNCTION append_only();
 `;

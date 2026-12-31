@@ -2,17 +2,6 @@ import type { AuditEntry } from "@vtx/governance";
 import { when } from "../api";
 import { Card, Chip, Loading, Note, Title, useGet } from "../ui";
 
-export function ReleasedRules() {
-  const { data, error } = useGet<{ ruleId: string; semanticVersion: string; sha256: string }[]>("/rules/released");
-  if (!data) return <Loading error={error} />;
-  return (
-    <div className="space-y-5">
-      <Title sub="Each hash was checked against its CSO signature just now.">Live rules</Title>
-      <Card><ul className="divide-y divide-line">{data.map((r) => <li key={r.ruleId} className="py-3"><b>{r.ruleId}</b> v{r.semanticVersion}<br /><code className="break-all text-xs text-soft">{r.sha256}</code></li>)}</ul></Card>
-    </div>
-  );
-}
-
 export function AuditLog() {
   const { data, error } = useGet<{ chain: { ok: boolean; entries: number; brokenAtSeq: number | null }; entries: (AuditEntry & { seq: number })[] }>("/governance/audit");
   if (!data) return <Loading error={error} />;

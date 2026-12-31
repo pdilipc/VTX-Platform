@@ -55,6 +55,8 @@ export interface RoutingResult { memberId: string | null; reason: string }
 /** The available person with the least open work; ties go to whoever was given work longest ago. */
 export function chooseMember(
   members: TeamMember[], need: { role: TeamRole; pathway: PathwayKey }, load: Map<string, Load>, handedBackBy: string[], now: Date,
+  /** The person named in the escalation plan. Asked first if they can do it now. */
+  preferredId: string | null = null,
 ): RoutingResult {
   const holders = members.filter((m) => m.active && m.roles.includes(need.role) && m.pathways.includes(need.pathway));
   if (!holders.length) return { memberId: null, reason: "Nobody in the team directory has this role on this pathway." };
@@ -62,10 +64,11 @@ export function chooseMember(
   if (!free.length) return { memberId: null, reason: "Nobody with this role is on duty with a clear registration check." };
   const willing = free.filter((m) => !handedBackBy.includes(m.memberId));
   if (!willing.length) return { memberId: null, reason: "Everyone available has handed this back." };
+  if (preferredId && willing.some((m) => m.memberId === preferredId)) return { memberId: preferredId, reason: "Named in the patient's escalation plan." };
   const at = (m: TeamMember) => load.get(m.memberId) ?? { open: 0, lastAssignedUtc: null };
   const [pick] = [...willing].sort((a, b) =>
     at(a).open - at(b).open
     || (at(a).lastAssignedUtc ?? "").localeCompare(at(b).lastAssignedUtc ?? "")
     || a.memberId.localeCompare(b.memberId));
-  return { memberId: pick!.memberId, reason: `Fewest open tasks (${at(pick!).open}) of ${willing.length} available.` };
+  return { memberId: pick!.memberId, reason: `${preferredId ? "The person named in the plan is not available. " : ""}Fewest open tasks (${at(pick!).open}) of ${willing.length} available.` };
 }

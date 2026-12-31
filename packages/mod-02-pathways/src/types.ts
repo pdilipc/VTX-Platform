@@ -50,7 +50,8 @@ export interface SafetyCase {
 }
 
 export interface PathwayDefinition {
-  key: "sleep" | "virtual-ward";
+  /** "virtual-ward", "sleep", or the id of a pathway a clinician wrote. */
+  key: string;
   name: string;
   ruleId: string;
   fields: InputField[];

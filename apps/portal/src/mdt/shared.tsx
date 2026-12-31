@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import type { TeamMember, Unavailable } from "@vtx/mod-01-mdt";
-import { Button, Note } from "../ui";
+import { Button, Card, Note } from "../ui";
 
 export type Listed = TeamMember & { registrationState: "NOT_NEEDED" | "CLEAR" | "NOT_CHECKED" | "CHECK_OUT_OF_DATE" | "REGISTRATION_NOT_CLEAR"; onDuty: boolean };
 
@@ -50,5 +50,31 @@ export function NoteForm({ label, action, busy, onSubmit, onClose, children }: {
       <Field label={label}><textarea required autoFocus rows={2} maxLength={2000} className={`${field} py-2`} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
       <div className="flex gap-2"><Button kind="primary" type="submit" disabled={busy || !note.trim()}>{action}</Button><Button onClick={onClose}>Close</Button></div>
     </form>
+  );
+}
+
+/** A titled list of short rows. */
+export const Rows = ({ heading, count, sub, empty, children }: { heading: string; count: number; sub?: string; empty: string; children: ReactNode }) => (
+  <Card>
+    <h2 className="font-semibold">{heading} ({count})</h2>{sub && <p className="mt-1 text-sm text-soft">{sub}</p>}
+    {count ? <ul className="mt-2 divide-y divide-line">{children}</ul> : <p className="mt-3 text-sm">{empty}</p>}
+  </Card>
+);
+
+/** One line to pick from. The rest opens underneath. `action` stays visible: it is the row's one main action. */
+export function OpenRow({ title, sub, status, meta, action, startOpen = false, children }: { title: string; sub: string; status?: ReactNode; meta: ReactNode; action?: ReactNode; startOpen?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(startOpen);
+  return (
+    <li className="py-3">
+      <div className="grid items-center gap-x-4 gap-y-2 md:grid-cols-[minmax(0,1fr)_auto_15rem_auto]">
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="min-h-11 text-left">
+          <span className="block font-semibold">{title}</span><span className="block text-sm text-soft">{sub}</span>
+        </button>
+        <div className="flex flex-wrap gap-1.5 md:justify-end">{status}</div>
+        <div className="text-sm">{meta}</div>
+        <div className="flex gap-2 md:justify-end">{action}<Button aria-label={`${open ? "Close" : "Open"} ${title}`} onClick={() => setOpen(!open)}>{open ? "Close" : "Open"}</Button></div>
+      </div>
+      {open && <div className="mt-3 space-y-3 text-sm">{children}</div>}
+    </li>
   );
 }

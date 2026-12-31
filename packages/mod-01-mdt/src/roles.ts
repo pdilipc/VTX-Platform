@@ -24,6 +24,9 @@ export const TEAM_ROLES = {
   SPEECH_LANGUAGE_THERAPIST: { label: "Speech and language therapist", registers: [{ regulator: "HCPC", prefix: "SL" }] },
   SPECIALIST_NURSE: { label: "Specialist nurse", registers: [{ regulator: "NMC" }], confirm: "The register shows a registered nurse, not a nursing associate" },
   VIRTUAL_HUB_NURSE: { label: "Virtual hub nurse", registers: [{ regulator: "NMC" }], confirm: "The register shows a registered nurse, not a nursing associate" },
+  // Held MDT cases go to these two (MDT-FR-02). Not in MDT-FR-01, and which register to require is a clinical lead decision.
+  SLEEP_PHYSIOLOGIST: { label: "Sleep physiologist", registers: [] },
+  PHLEBOTOMIST: { label: "Phlebotomist", registers: [] },
   MDT_COORDINATOR: { label: "MDT and care coordinator", registers: [] },
 } as const satisfies Record<string, TeamRoleInfo>;
 

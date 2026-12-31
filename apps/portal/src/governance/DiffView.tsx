@@ -14,7 +14,8 @@ function cell(row: Record<string, unknown>, c: Pick<DiffColumn, "id" | "side">):
   if (raw === undefined || raw === null || raw === "") return c.side === "input" ? "any" : "no output";
   const s = show(raw);
   const quoted = /^"([^"\\]*)"$/.exec(s);
-  return quoted ? quoted[1]! : s;
+  if (quoted) return quoted[1]!;
+  return c.side === "input" ? s.replaceAll(">=", "≥").replaceAll("<=", "≤").replace(/([≥≤<>]) /g, "$1\u00a0") : s;
 }
 
 const marks: Record<string, [string, Tone]> = { added: ["+ Added", "ok"], removed: ["− Removed", "bad"], unchanged: ["= Unchanged", "plain"], before: ["− Before", "bad"], after: ["+ After", "ok"] };
@@ -43,7 +44,7 @@ function Line({ row, data, mark, columns }: { row: RowDiff; data: Record<string,
       {columns.map((c) => {
         const touched = row.changedKeys.includes(c.id);
         const text = cell(data, c);
-        return <td key={c.id} className={`p-2.5 [overflow-wrap:anywhere] ${touched ? "font-bold underline decoration-2 underline-offset-4" : ""} ${text === "any" ? "text-soft" : ""}`}>{gone && (touched || mark === "removed") ? <del>{text}</del> : text}</td>;
+        return <td key={c.id} className={`p-2.5 break-words ${touched ? "font-bold underline decoration-2 underline-offset-4" : ""} ${text === "any" ? "text-soft" : ""}`}>{gone && (touched || mark === "removed") ? <del>{text}</del> : text}</td>;
       })}
     </tr>
   );

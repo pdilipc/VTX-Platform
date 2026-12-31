@@ -40,8 +40,9 @@ export interface SignOffPayload {
   nonce: string;
 }
 
-export interface SignOffEvidence {
-  payload: SignOffPayload;
+/** What a security key signed, kept so that it can be checked again. */
+export interface KeyEvidence<P> {
+  payload: P;
   /** base64url SHA-256 of the canonical payload: what the security key signed. */
   challenge: string;
   rpId: string;
@@ -50,8 +51,9 @@ export interface SignOffEvidence {
   publicKey: string;
   assertion: AuthenticationResponseJSON;
 }
+export type SignOffEvidence = KeyEvidence<SignOffPayload>;
 
-export const payloadChallenge = (p: SignOffPayload) => createHash("sha256").update(canonicalJson(p), "utf8").digest();
+export const payloadChallenge = (p: object) => createHash("sha256").update(canonicalJson(p), "utf8").digest();
 
 export interface QueueItem {
   ruleId: string; semanticVersion: string; status: string; authoredBy: RuleVersion["authoredBy"]; changeSummary: string; submittedAtUtc: string | null; hazardLogId: string | null; liveVersion: string | null;
@@ -240,7 +242,7 @@ export class SignOffService {
 
 const actorOrg = (u: StaffUser) => u.orgIds[0] ?? "unknown";
 
-async function verifyAssertion(e: SignOffEvidence, storedCounter: number): Promise<number> {
+export async function verifyAssertion<P extends object>(e: KeyEvidence<P>, storedCounter: number): Promise<number> {
   const refuse = (why: string) => new GovernanceError(401, "KEY_NOT_VERIFIED", `The security key could not be verified: ${why}`);
   if (e.challenge !== payloadChallenge(e.payload).toString("base64url")) throw refuse("the signed payload was altered.");
   const r = await verifyAuthenticationResponse({

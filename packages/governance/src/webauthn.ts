@@ -22,6 +22,7 @@ export interface Credential {
 }
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+export type ChallengeKind = "ENROL" | "SIGN_OFF" | "ROLLBACK";
 const CHALLENGE_MINUTES = 5;
 const CODE_MINUTES = 30;
 
@@ -32,7 +33,7 @@ export async function credentialsOf(q: Queryable, userId: string): Promise<Crede
   return rows.map((r) => ({ ...r, counter: Number(r.counter) }));
 }
 
-export async function saveChallenge(q: Queryable, c: { kind: "ENROL" | "SIGN_OFF"; userId: string; sessionId: string; challenge: string; payload: unknown }): Promise<string> {
+export async function saveChallenge(q: Queryable, c: { kind: ChallengeKind; userId: string; sessionId: string; challenge: string; payload: unknown }): Promise<string> {
   const id = randomUUID();
   await q.query(`INSERT INTO webauthn_challenges (id, kind, user_id, session_id, challenge, payload, expires_at)
     VALUES ($1,$2,$3,$4,$5,$6::text::jsonb, now() + interval '${CHALLENGE_MINUTES} minutes')`, [id, c.kind, c.userId, c.sessionId, c.challenge, JSON.stringify(c.payload)]);
@@ -40,7 +41,7 @@ export async function saveChallenge(q: Queryable, c: { kind: "ENROL" | "SIGN_OFF
 }
 
 /** Single use: spent on the first attempt, whether or not that attempt succeeds. */
-export async function takeChallenge<P>(q: Queryable, id: string, kind: "ENROL" | "SIGN_OFF", userId: string, sessionId: string): Promise<{ challenge: string; payload: P }> {
+export async function takeChallenge<P>(q: Queryable, id: string, kind: ChallengeKind, userId: string, sessionId: string): Promise<{ challenge: string; payload: P }> {
   const [row] = await q.query<{ challenge: string; payload: P }>(
     `UPDATE webauthn_challenges SET used_at = now() WHERE id = $1 AND kind = $2 AND user_id = $3 AND session_id = $4 AND used_at IS NULL AND expires_at > now()
      RETURNING challenge, payload`, [id, kind, userId, sessionId]);

@@ -2,9 +2,10 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { GovernanceError, permissionsOf, requirePermission, type Db, type Queryable, type StaffUser } from "@vtx/governance";
 import {
-  acceptTask, addMember, assignTask, cancelTask, completeTask, createTask, handBack, listMembers, lockQueues, PATHWAY_IDS, readQueues, recordCheck,
-  REGULATORS, registrationState, routeWaiting, setDuty, TEAM_ROLE_IDS, updateMember, type MemberInput, type TaskInput,
+  acceptTask, addMember, advanceAlerts, guardrails, listPlans, readBoard, setPlan, assignTask, cancelTask, completeTask, createTask, handBack, listMembers, lockQueues, PATHWAY_IDS, recordCheck,
+  REGULATORS, registrationState, routeWaiting, setDuty, TEAM_ROLE_IDS, updateMember, TIER_IDS, addCase, askUrgentReview, decide, readCase, recordAssessment, refreshAdvice, TRACK_IDS, type Answers, type DecisionInput, type Recommender, CHECK_CODES, QUALITY_IDS, readMdtList, recordResult, withdrawCase, type CaseInput, type ResultInput, type MemberInput, type PlanInput, type TaskInput,
 } from "@vtx/mod-01-mdt";
+import type { EhrAdapter } from "@vtx/contracts";
 import type { Session } from "./auth.js";
 
 const text = (max = 2000) => ({ type: "string", maxLength: max });
@@ -21,7 +22,7 @@ const member = {
 };
 type Id = { Params: { id: string } };
 
-export function registerMdtRoutes(app: FastifyInstance, d: { db: Db; staff: StaffUser[]; sessionOf: (r: FastifyRequest) => Session; now: () => Date }) {
+export function registerMdtRoutes(app: FastifyInstance, d: { db: Db; staff: StaffUser[]; sessionOf: (r: FastifyRequest) => Session; now: () => Date; ehr: EhrAdapter; recommender: Recommender }) {
   const base = "/api/v1/mdt";
   const who = (req: FastifyRequest) => {
     const { user } = d.sessionOf(req);
@@ -34,6 +35,7 @@ export function registerMdtRoutes(app: FastifyInstance, d: { db: Db; staff: Staf
     await lockQueues(q, orgId);
     const out = await fn(q);
     await routeWaiting(q, orgId, d.now());
+    await advanceAlerts(q, orgId, d.now());
     return out;
   });
 
@@ -72,7 +74,7 @@ export function registerMdtRoutes(app: FastifyInstance, d: { db: Db; staff: Staf
 
   app.get(`${base}/queues`, async (req) => {
     const { user, orgId } = who(req);
-    return readQueues(d.db, user, orgId, d.now());
+    return readBoard(d.db, user, orgId, d.now());
   });
   app.post<{ Body: TaskInput }>(`${base}/tasks`, body({
     patientRef: text(60), episodeRef: text(60), title: text(300), role: oneOf(TEAM_ROLE_IDS), pathway: oneOf(PATHWAY_IDS), priority: oneOf(["URGENT", "ROUTINE"]), dueAt: instant,
@@ -87,11 +89,74 @@ export function registerMdtRoutes(app: FastifyInstance, d: { db: Db; staff: Staf
   for (const [path, run] of [["complete", completeTask], ["hand-back", handBack], ["cancel", cancelTask]] as const) {
     app.post<Id & { Body: { note: string } }>(`${base}/tasks/:id/${path}`, body({ note: text() }), async (req) => {
       const { user, orgId } = who(req);
-      return d.db.tx((q) => run(q, user, orgId, req.params.id, req.body.note, d.now()));
+      return d.db.tx(async (q) => {
+        const task = await run(q, user, orgId, req.params.id, req.body.note, d.now());
+        await advanceAlerts(q, orgId, d.now()); // a handed-back alert must not wait for the timer
+        return task;
+      });
     });
   }
   app.post<Id & { Body: { memberId: string; note: string } }>(`${base}/tasks/:id/assign`, body({ memberId: text(100), note: text() }), async (req) => {
     const { user, orgId } = who(req);
     return d.db.tx((q) => assignTask(q, user, orgId, req.params.id, req.body.memberId, req.body.note, d.now()));
+  });
+
+  app.get(`${base}/plans`, async (req) => {
+    const { user, orgId } = who(req);
+    return { ...(await guardrails(d.db)), plans: await listPlans(d.db, user, orgId) };
+  });
+  const contact = { type: "object", additionalProperties: false, required: ["role", "responseSlaMinutes"], properties: { role: oneOf(["VIRTUAL_HUB_NURSE", "VIRTUAL_WARD_MD", "MDT_COORDINATOR"]), userId: text(100), responseSlaMinutes: { type: "integer" } } };
+  app.post<{ Body: PlanInput }>(`${base}/plans`, body({
+    patientRef: text(60), episodeRef: text(60), rationale: text(), reviewDue: instant, basedOnVersion: { type: "integer", minimum: 0 },
+    // Both thresholds or neither: the signed rule treats one alone as out of bounds.
+    customThresholds: orNull({ type: "object", additionalProperties: false, required: ["spo2Red", "rrAmber"], properties: { spo2Red: { type: "number" }, rrAmber: { type: "number" } } }),
+    contacts: { type: "object", additionalProperties: false, required: TIER_IDS, properties: Object.fromEntries(TIER_IDS.map((t) => [t, { type: "array", maxItems: 6, items: contact }])) },
+  }), async (req) => {
+    const { user, orgId } = who(req);
+    return setPlan(d.db, d.ehr, user, orgId, req.body, d.now());
+  });
+
+  app.get(`${base}/list`, async (req) => {
+    const { user, orgId } = who(req);
+    await refreshAdvice(d.db, d.recommender, user, orgId);
+    return readMdtList(d.db, user, orgId, d.now());
+  });
+  app.get<Id>(`${base}/cases/:id`, async (req) => {
+    const { user, orgId } = who(req);
+    await refreshAdvice(d.db, d.recommender, user, orgId);
+    return readCase(d.db, user, orgId, req.params.id, d.now());
+  });
+  app.post<Id & { Body: { answers: Answers } }>(`${base}/cases/:id/assessment`, body({
+    answers: { type: "object", maxProperties: 40 }, // each answer is checked against the rule's own fields
+  }), async (req) => {
+    const { user, orgId } = who(req);
+    await d.db.tx((q) => recordAssessment(q, d.ehr, user, orgId, req.params.id, req.body.answers, d.now()));
+    return { ok: true };
+  });
+  app.post<Id & { Body: DecisionInput }>(`${base}/cases/:id/decision`, body({
+    adviceId: { type: ["string", "null"], maxLength: 100 }, track: { type: ["integer", "null"], enum: [...TRACK_IDS, null] }, rationale: text(), basedOnVersion: { type: "integer", minimum: 0 },
+  }), async (req) => {
+    const { user, orgId } = who(req);
+    return d.db.tx((q) => decide(q, d.ehr, user, orgId, req.params.id, req.body, d.now()));
+  });
+  app.post<{ Body: CaseInput }>(`${base}/cases`, body({ patientRef: text(60), episodeRef: text(60), question: text(500) }), async (req) => {
+    const { user, orgId } = who(req);
+    return d.db.tx((q) => addCase(q, user, orgId, req.body, d.now()));
+  });
+  // The two types are listed together: with orNull, Fastify would turn a real 0 into null.
+  app.post<Id & { Body: ResultInput }>(`${base}/cases/:id/results`, body({
+    code: oneOf(CHECK_CODES), value: { type: ["number", "null"] }, quality: oneOf(QUALITY_IDS), takenOn: { type: "string", format: "date" }, correction: { type: "boolean" },
+  }), async (req) => {
+    const { user, orgId } = who(req);
+    return d.db.tx((q) => recordResult(q, d.ehr, user, orgId, req.params.id, req.body, d.now()));
+  });
+  app.post<Id & { Body: { note: string } }>(`${base}/cases/:id/withdraw`, body({ note: text() }), async (req) => {
+    const { user, orgId } = who(req);
+    await d.db.tx((q) => withdrawCase(q, user, orgId, req.params.id, req.body.note, d.now()));
+    return { ok: true };
+  });
+  app.post<Id & { Body: { note: string } }>(`${base}/cases/:id/urgent-review`, body({ note: text(250) }), async (req) => {
+    const { user, orgId } = who(req);
+    return d.db.tx((q) => askUrgentReview(q, user, orgId, req.params.id, req.body.note, d.now()));
   });
 }

@@ -19,10 +19,14 @@ export interface PatientEscalationPlan {
   /** Inputs to the signed rule. Clamped by the CSO guardrail envelope at runtime. */
   hasCustomThresholds: boolean;
   customThresholds?: { spo2Red?: number; rrAmber?: number };
-  /** Who is contacted for each tier, and how fast. Owned by MOD-01, not by the rule. */
+  /** Who is contacted for each tier, and how fast. Owned by MOD-01, not by the rule.
+   *  In order: each contact has responseSlaMinutes to accept before the next one is asked. */
   contacts: Partial<Record<Exclude<AlertTier, "GREEN_STABLE">, EscalationContact[]>>;
   setBy: { name: string; registration: string; role: "RESPONSIBLE_CLINICIAN" };
   setAtUtc: string;
+  /** Each change makes a new version. Older versions are kept. */
+  version?: number;
+  reviewDueUtc?: string;
   rationale: string;
 }
 
@@ -57,6 +61,10 @@ export interface RuleEvaluationResult {
   guardrailStatus?: "CUSTOM_WITHIN_CSO_ENVELOPE" | "OUT_OF_BOUNDS_BLOCKED_ESCALATE_MD" | "STANDARD_PATHWAY_BASELINE";
   effectiveThresholds?: { spo2Red: number; rrAmber: number };
   evaluatedAtUtc: string;
+  /** What the person receiving the alert needs to see. */
+  telemetry?: VwEwsRuleInput["telemetry"];
+  action?: string;
+  cautions?: string[];
   ehrCompositionUid: string;
 }
 

@@ -6,10 +6,18 @@ import {
   GovernanceError, importReleased, listVersions, SignOffService, toEnvelope,
   type Db, type RelyingParty, type ReleasePublisher, type StaffUser,
 } from "@vtx/governance";
+import type { EhrAdapter } from "@vtx/contracts";
 import { createMdtTables } from "@vtx/mod-01-mdt";
 import { DEV_STAFF, registerAuth } from "./auth.js";
 import { registerGovernanceRoutes } from "./governance-routes.js";
+import { registerDemoReadings } from "./demo-readings.js";
+import { StubEhr } from "./ehr-stub.js";
 import { registerMdtRoutes } from "./mdt-routes.js";
+import { sleepRecommender } from "./mdt-tracks.js";
+import { createCheckInTables, registerCheckInRoutes } from "./check-in-routes.js";
+import { createAuthoredTables, registerAuthoredRoutes } from "./authored-routes.js";
+import { registerPathwayRoutes } from "./pathway-routes.js";
+import { registerRuntimeRoutes } from "./runtime-routes.js";
 
 export interface AppOptions {
   releasedRulesDir: string;
@@ -20,6 +28,9 @@ export interface AppOptions {
   devSignIn?: boolean;
   /** Tests set the clock. */
   now?: () => Date;
+  ehr?: EhrAdapter;
+  /** Unsigned candidates for the synthetic "try a reading" route. Used only with devSignIn. */
+  draftRulesDir?: string;
 }
 
 export async function buildApp(opts: AppOptions) {
@@ -34,6 +45,8 @@ export async function buildApp(opts: AppOptions) {
   });
 
   await createMdtTables(opts.db);
+  await createCheckInTables(opts.db);
+  await createAuthoredTables(opts.db);
   // Load and verify every signed rule at start-up. Fail closed: a bad envelope stops the server.
   await importReleased(opts.db, readdirSync(opts.releasedRulesDir)
     .filter((f) => f.endsWith(".vtx.json"))
@@ -46,6 +59,13 @@ export async function buildApp(opts: AppOptions) {
   const { sessionOf } = await registerAuth(app, { db: opts.db, staff, devSignIn: opts.devSignIn ?? false, secureCookie: opts.rp.origin.startsWith("https:") });
   const signOff = new SignOffService(opts.db, opts.rp, opts.publisher);
   registerGovernanceRoutes(app, { db: opts.db, rp: opts.rp, signOff, staff, sessionOf });
-  registerMdtRoutes(app, { db: opts.db, staff, sessionOf, now: opts.now ?? (() => new Date()) });
+  registerPathwayRoutes(app, { db: opts.db, sessionOf });
+  registerCheckInRoutes(app, { db: opts.db, sessionOf });
+  registerAuthoredRoutes(app, { db: opts.db, sessionOf });
+  const now = opts.now ?? (() => new Date());
+  const ehr = opts.ehr ?? new StubEhr();
+  registerMdtRoutes(app, { db: opts.db, staff, sessionOf, now, ehr, recommender: sleepRecommender({ db: opts.db, ehr, draftRulesDir: opts.devSignIn ? opts.draftRulesDir : undefined }) });
+  await registerRuntimeRoutes(app, { db: opts.db, rp: opts.rp, sessionOf, now, ehr, demo: opts.devSignIn ?? false });
+  if (opts.devSignIn && opts.draftRulesDir) registerDemoReadings(app, { db: opts.db, sessionOf, now, ehr, draftRulesDir: opts.draftRulesDir });
   return app;
 }

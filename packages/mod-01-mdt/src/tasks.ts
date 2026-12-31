@@ -1,27 +1,32 @@
 /** Tasks and role queues. Every open task has an owner or is shown to the coordinator as having no cover. */
 import { randomUUID } from "node:crypto";
-import { appendAudit, permissionsOf, requirePermission, type Db, type Queryable, type StaffUser } from "@vtx/governance";
+import { appendAudit, permissionsOf, requirePermission, type Queryable, type StaffUser } from "@vtx/governance";
 import type { PathwayKey, TeamRole } from "./roles.js";
+import { HOLD_ROLES } from "./readiness.js";
 import { chooseMember, whyNot, type Load, type TeamMember, type Unavailable } from "./routing.js";
 import { getMember, iso, listMembers, memberOf, refuse } from "./team.js";
 
 export type TaskStatus = "NO_COVER" | "OFFERED" | "ACCEPTED" | "DONE" | "CANCELLED";
-export type Attention = "NO_COVER" | "OVERDUE" | "OWNER_UNAVAILABLE";
+export type Attention = "NO_COVER" | "OVERDUE" | "OWNER_UNAVAILABLE" | "NOT_ACCEPTED_IN_TIME";
 /** Free text stays on the task. The audit log can never be edited, so it holds ids only. */
 export interface TaskNote { atUtc: string; by: string; kind: "HANDED_BACK" | "MOVED"; text: string }
 export interface Task {
   taskId: string; orgId: string; patientRef: string; episodeRef: string; title: string; role: TeamRole; pathway: PathwayKey;
   priority: "URGENT" | "ROUTINE"; dueAtUtc: string; status: TaskStatus; ownerId: string | null; routingReason: string; handedBackBy: string[]; notes: TaskNote[];
-  createdBy: { name: string }; createdAtUtc: string; acceptedAtUtc: string | null; closedAtUtc: string | null; closingNote: string | null;
+  preferredId: string | null; alertId: string | null; /** The MDT case it belongs to. */ caseId: string | null; createdBy: { name: string }; createdAtUtc: string; acceptedAtUtc: string | null; closedAtUtc: string | null; closingNote: string | null;
 }
 export interface QueuedTask extends Task { ownerName: string | null; attention: Attention[]; ownerUnavailable: Unavailable | null; canTake: boolean }
 
 type Row = Record<string, unknown>;
-const toTask = (r: Record<string, any>): Task => ({
+export const toTask = (r: Record<string, any>): Task => ({
   taskId: r.task_id, orgId: r.org_id, patientRef: r.patient_ref, episodeRef: r.episode_ref, title: r.title, role: r.role, pathway: r.pathway,
   priority: r.priority, dueAtUtc: iso(r.due_at)!, status: r.status, ownerId: r.owner_id, routingReason: r.routing_reason, handedBackBy: r.handed_back_by, notes: r.notes,
-  createdBy: r.created_by, createdAtUtc: iso(r.created_at)!, acceptedAtUtc: iso(r.accepted_at), closedAtUtc: iso(r.closed_at), closingNote: r.closing_note,
+  preferredId: r.preferred_id, alertId: r.alert_id, caseId: r.case_id, createdBy: r.created_by, createdAtUtc: iso(r.created_at)!, acceptedAtUtc: iso(r.accepted_at), closedAtUtc: iso(r.closed_at), closingNote: r.closing_note,
 });
+/** Held MDT cases: the task closes itself when the results are recorded, so nobody can clear a hold by hand. */
+const refuseHold = (t: Task) => {
+  if (t.caseId && HOLD_ROLES.some((r) => r === t.role)) throw refuse(409, "HOLD_TASK", "This closes by itself when the missing results are recorded on the MDT list.");
+};
 const isOpen = (t: Task) => t.status !== "DONE" && t.status !== "CANCELLED";
 
 /** One routing decision at a time per organisation, so two tasks cannot both go to the "least busy" person. Call first in the transaction. */
@@ -34,7 +39,7 @@ async function getOpen(q: Queryable, orgId: string, taskId: string): Promise<Tas
   if (!isOpen(t)) throw refuse(409, "TASK_CLOSED", "This task is already closed.");
   return t;
 }
-const reread = async (q: Queryable, id: string) => toTask((await q.query<Row>("SELECT * FROM mdt_tasks WHERE task_id=$1", [id]))[0]!);
+export const reread = async (q: Queryable, id: string) => toTask((await q.query<Row>("SELECT * FROM mdt_tasks WHERE task_id=$1", [id]))[0]!);
 
 async function loads(q: Queryable, orgId: string): Promise<Map<string, Load>> {
   const rows = await q.query<{ owner_id: string; open: string | number; last: unknown }>(
@@ -43,10 +48,11 @@ async function loads(q: Queryable, orgId: string): Promise<Map<string, Load>> {
   return new Map(rows.map((r) => [r.owner_id, { open: Number(r.open), lastAssignedUtc: iso(r.last) }]));
 }
 
+const signature = (a: StaffUser | System) => "system" in a ? { name: a.system } : { userId: a.userId, name: a.name, registration: a.registration };
 const subject = (t: Task) => ({ taskId: t.taskId, patientRef: t.patientRef, episodeRef: t.episodeRef });
 
 async function route(q: Queryable, actor: StaffUser | { system: string }, t: Task, now: Date): Promise<Task> {
-  const { memberId, reason } = chooseMember(await listMembers(q, t.orgId), t, await loads(q, t.orgId), t.handedBackBy, now);
+  const { memberId, reason } = chooseMember(await listMembers(q, t.orgId), t, await loads(q, t.orgId), t.handedBackBy, now, t.preferredId);
   await q.query(
     "UPDATE mdt_tasks SET owner_id=$2, status=$3, routing_reason=$4, assigned_at=$5, accepted_at=NULL WHERE task_id=$1",
     [t.taskId, memberId, memberId ? "OFFERED" : "NO_COVER", reason, memberId ? now.toISOString() : null]);
@@ -62,16 +68,23 @@ export interface TaskInput { patientRef: string; episodeRef: string; title: stri
 export async function createTask(q: Queryable, actor: StaffUser, orgId: string, input: TaskInput, now: Date): Promise<Task> {
   requirePermission(actor, "task:work");
   await lockQueues(q, orgId);
+  return insertTask(q, actor, orgId, input, now);
+}
+
+export type System = { system: string };
+
+/** Adds and routes a task. The caller has checked permission and holds the queue lock. */
+export async function insertTask(q: Queryable, actor: StaffUser | System, orgId: string, input: TaskInput, now: Date, extra: { alertId?: string; caseId?: string; preferredId?: string | null } = {}): Promise<Task> {
   const [patientRef, episodeRef, title] = [input.patientRef, input.episodeRef, input.title].map((s) => s.trim()) as [string, string, string];
   if (!patientRef || !episodeRef || !title) throw refuse(400, "DETAILS_NEEDED", "Enter the patient reference, the episode and what is needed.");
   const due = new Date(input.dueAt);
   if (!(due > now)) throw refuse(400, "BAD_DATE", "The due time must be in the future.");
   const id = `tsk-${randomUUID()}`;
   await q.query(
-    `INSERT INTO mdt_tasks (task_id, org_id, patient_ref, episode_ref, title, role, pathway, priority, due_at, status, routing_reason, created_by, created_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'NO_COVER','Not routed yet.',$10::text::jsonb,$11)`,
+    `INSERT INTO mdt_tasks (task_id, org_id, patient_ref, episode_ref, title, role, pathway, priority, due_at, status, routing_reason, created_by, created_at, alert_id, preferred_id, case_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'NO_COVER','Not routed yet.',$10::text::jsonb,$11,$12,$13,$14)`,
     [id, orgId, patientRef, episodeRef, title, input.role, input.pathway, input.priority, due.toISOString(),
-      JSON.stringify({ userId: actor.userId, name: actor.name, registration: actor.registration }), now.toISOString()]);
+      JSON.stringify(signature(actor)), now.toISOString(), extra.alertId ?? null, extra.preferredId ?? null, extra.caseId ?? null]);
   const t = await reread(q, id);
   await appendAudit(q, { type: "MDT_TASK_CREATED", orgId, actor, subject: subject(t), detail: { role: t.role, pathway: t.pathway, priority: t.priority, dueAtUtc: t.dueAtUtc } });
   return route(q, actor, t, now);
@@ -89,20 +102,13 @@ export async function routeWaiting(q: Queryable, orgId: string, now: Date): Prom
   }
 }
 
-/** Duty periods and register checks run out without anyone pressing a button, so the server also runs this on a timer. */
-export async function sweepQueues(db: Db, now: Date): Promise<void> {
-  for (const { org_id } of await db.query<{ org_id: string }>("SELECT DISTINCT org_id FROM mdt_tasks WHERE status IN ('NO_COVER','OFFERED')")) {
-    await db.tx(async (q) => { await lockQueues(q, org_id); await routeWaiting(q, org_id, now); });
-  }
-}
-
-async function signedInMember(q: Queryable, actor: StaffUser, orgId: string): Promise<TeamMember> {
+export async function signedInMember(q: Queryable, actor: StaffUser, orgId: string): Promise<TeamMember> {
   requirePermission(actor, "task:work");
   const m = await memberOf(q, orgId, actor.userId);
   if (!m) throw refuse(403, "NOT_IN_DIRECTORY", "You are not in this team directory. Ask the MDT coordinator to add you.");
   return m;
 }
-const WHY: Record<Unavailable, string> = {
+export const WHY: Record<Unavailable, string> = {
   LEFT_TEAM: "no longer in the team", NO_SIGN_IN: "has no portal sign-in", NOT_CHECKED: "registration has not been checked",
   CHECK_OUT_OF_DATE: "registration check is out of date", REGISTRATION_NOT_CLEAR: "registration check was not clear",
   WRONG_ROLE: "does not hold this role", WRONG_PATHWAY: "does not cover this pathway", OFF_DUTY: "not on duty",
@@ -125,11 +131,12 @@ export async function acceptTask(q: Queryable, actor: StaffUser, orgId: string, 
 }
 
 const note = (by: StaffUser, kind: TaskNote["kind"], text: string, now: Date) => JSON.stringify([{ atUtc: now.toISOString(), by: by.name, kind, text }]);
-const needNote = (s: string, what: string) => {
+export const needNote = (s: string, what: string) => {
   if (!s.trim()) throw refuse(400, "NOTE_NEEDED", what);
   return s.trim();
 };
 
+/** Callers then run advanceAlerts, so an alert nobody in this role can take moves to the next contact at once. */
 export async function handBack(q: Queryable, actor: StaffUser, orgId: string, taskId: string, reason: string, now: Date): Promise<Task> {
   await lockQueues(q, orgId);
   const me = await signedInMember(q, actor, orgId);
@@ -147,6 +154,7 @@ export async function completeTask(q: Queryable, actor: StaffUser, orgId: string
   const me = await signedInMember(q, actor, orgId);
   const t = await getOpen(q, orgId, taskId);
   if (t.ownerId !== me.memberId || t.status !== "ACCEPTED") throw refuse(403, "NOT_YOURS", "Accept the task before you complete it.");
+  refuseHold(t);
   // Finishing work after a shift ends is normal; doing it without a clear registration, or after losing the role, is not.
   const blocked = whyNot({ ...me, onDutyUntilUtc: new Date(now.getTime() + 1).toISOString() }, t, now);
   if (blocked) throw refuse(403, blocked, `You cannot complete this task: ${WHY[blocked]}.`);
@@ -156,12 +164,15 @@ export async function completeTask(q: Queryable, actor: StaffUser, orgId: string
 export async function cancelTask(q: Queryable, actor: StaffUser, orgId: string, taskId: string, reason: string, now: Date): Promise<Task> {
   requirePermission(actor, "task:coordinate");
   await lockQueues(q, orgId);
-  return close(q, actor, await getOpen(q, orgId, taskId), "CANCELLED", needNote(reason, "Say why this is being cancelled."), now);
+  const t = await getOpen(q, orgId, taskId);
+  if (t.alertId) throw refuse(409, "ALERT_TASK", "A patient alert cannot be cancelled. A clinician has to accept it and record what was done.");
+  refuseHold(t);
+  return close(q, actor, t, "CANCELLED", needNote(reason, "Say why this is being cancelled."), now);
 }
 
-async function close(q: Queryable, actor: StaffUser, t: Task, status: "DONE" | "CANCELLED", note: string, now: Date): Promise<Task> {
+export async function close(q: Queryable, actor: StaffUser | System, t: Task, status: "DONE" | "CANCELLED", note: string, now: Date): Promise<Task> {
   await q.query("UPDATE mdt_tasks SET status=$2, closed_at=$3, closed_by=$4::text::jsonb, closing_note=$5 WHERE task_id=$1",
-    [t.taskId, status, now.toISOString(), JSON.stringify({ userId: actor.userId, name: actor.name, registration: actor.registration }), note]);
+    [t.taskId, status, now.toISOString(), JSON.stringify(signature(actor)), note]);
   await appendAudit(q, { type: `MDT_TASK_${status}`, orgId: t.orgId, actor, subject: subject(t), detail: { ownerId: t.ownerId } });
   return reread(q, t.taskId);
 }
@@ -187,7 +198,7 @@ export interface Queues { me: TeamMember | null; mine: QueuedTask[]; roleQueue: 
  * What the signed-in person sees: their own work, open work for their roles and pathways,
  * and, for a coordinator, everything that needs someone to step in.
  */
-export async function readQueues(q: Queryable, actor: StaffUser, orgId: string, now: Date): Promise<Queues> {
+export async function readQueues(q: Queryable, actor: StaffUser, orgId: string, now: Date, notAccepted: ReadonlySet<string> = new Set()): Promise<Queues> {
   requirePermission(actor, "task:work");
   const members = await listMembers(q, orgId);
   const byId = new Map(members.map((m) => [m.memberId, m]));
@@ -201,6 +212,7 @@ export async function readQueues(q: Queryable, actor: StaffUser, orgId: string, 
     if (!owner) attention.push("NO_COVER");
     if (new Date(t.dueAtUtc) <= now) attention.push("OVERDUE");
     if (ownerUnavailable) attention.push("OWNER_UNAVAILABLE");
+    if (notAccepted.has(t.taskId)) attention.push("NOT_ACCEPTED_IN_TIME");
     return { ...t, ownerName: owner?.name ?? null, ownerUnavailable, attention, canTake: !!me && t.ownerId !== me.memberId && (!owner || !!ownerUnavailable) && !whyNot(me, t, now) };
   });
   const inMyQueue = (t: Task) => !!me?.active && me.roles.includes(t.role) && me.pathways.includes(t.pathway);

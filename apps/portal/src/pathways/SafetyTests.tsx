@@ -15,9 +15,16 @@ export function SafetyTests({ engine, pathway, graph, onOpen }: { engine?: RuleE
   const failed = report.totalCases - report.passedCases;
   const rows = [...report.rows].sort((a, b) => Number(a.passed) - Number(b.passed));
   return (
-    <div className="pw-pad">
+    <>
+      <dl className="pw-stats">
+        <div className="pw-card"><dt>Safety tests</dt><dd>{report.totalCases}</dd></div>
+        <div className="pw-card"><dt>Passed</dt><dd data-tone="green">{report.passedCases}</dd></div>
+        <div className="pw-card"><dt>Failed</dt><dd data-tone={failed ? "red" : undefined}>{failed}</dd></div>
+        <div className="pw-card"><dt>Average time</dt><dd>{report.averageLatencyMs.toFixed(1)} ms</dd></div>
+      </dl>
+      <section className="pw-card">
       <h2>{failed ? `${failed} of ${report.totalCases} safety tests fail` : `All ${report.totalCases} safety tests pass`}</h2>
-      <p>{failed ? "This rule cannot go to the Clinical Safety Officer until every test passes." : "The rule still needs Clinical Safety Officer sign-off before use."}
+      <p>{failed ? "This rule cannot go to the Clinical Safety Officer until every test passes." : "The rule still needs Clinical Safety Officer sign-off before use."} This run is in your browser, on the rule as you see it now.
         {pathway.key === "sleep" && " The PIFU and check-in cases are not included yet, because those rule tables have not been built."}</p>
       <div className="pw-scroll">
         <table>
@@ -29,13 +36,14 @@ export function SafetyTests({ engine, pathway, graph, onOpen }: { engine?: RuleE
                 <td>{r.expected}</td>
                 <td>{r.actual}{r.decidedBy === "RUNTIME_GATE" && <small>Held by the runtime safety check</small>}</td>
                 <td className="pw-nowrap">{r.hazardId}</td>
-                <td className="pw-nowrap"><b>{r.passed ? "✓ Pass" : "✕ Fail"}</b></td>
+                <td className="pw-nowrap"><b className="pw-pass">{r.passed ? "✓ Pass" : "✕ Fail"}</b></td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <p className="pw-evidence">Average {report.averageLatencyMs.toFixed(1)} ms per patient. Rule <code>{report.jdmGraphSha256.slice(0, 19)}…</code>, report <code>{report.simulatorReportHash.slice(0, 19)}…</code></p>
-    </div>
+      <p className="pw-evidence">Rule <code>{report.jdmGraphSha256.slice(0, 19)}…</code>, report <code>{report.simulatorReportHash.slice(0, 19)}…</code></p>
+      </section>
+    </>
   );
 }

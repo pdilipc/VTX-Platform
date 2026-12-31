@@ -15,6 +15,7 @@
     "@vtx/contracts": "workspace:*",
     "@vtx/governance": "workspace:*",
     "@vtx/mod-01-mdt": "workspace:*",
+    "@vtx/mod-02-pathways": "workspace:*",
     "@vtx/rules-core": "workspace:*",
     "fastify": "^5.4.0"
   },

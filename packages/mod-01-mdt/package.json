@@ -7,6 +7,9 @@
   "types": "dist/index.d.ts",
   "exports": {
     ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./limits": { "types": "./dist/limits.d.ts", "default": "./dist/limits.js" },
+    "./readiness": { "types": "./dist/readiness.d.ts", "default": "./dist/readiness.js" },
+    "./tracks": { "types": "./dist/tracks.d.ts", "default": "./dist/tracks.js" },
     "./roles": { "types": "./dist/roles.d.ts", "default": "./dist/roles.js" }
   },
   "scripts": {
@@ -14,6 +17,6 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },
-  "dependencies": { "@vtx/contracts": "workspace:*", "@vtx/governance": "workspace:*" },
+  "dependencies": { "@vtx/contracts": "workspace:*", "@vtx/governance": "workspace:*", "@vtx/mod-02-pathways": "workspace:*" },
   "devDependencies": { "@types/node": "^22.0.0", "typescript": "^5.8.0", "vitest": "^3.2.0" }
 }
