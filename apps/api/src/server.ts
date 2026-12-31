@@ -2,7 +2,9 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createDevReleaseRepo, GitReleasePublisher, openPglite, openPostgres } from "@vtx/governance";
+import { sweepQueues } from "@vtx/mod-01-mdt";
 import { buildApp } from "./app.js";
+import { loadMdtDemo } from "./mdt-demo.js";
 import { loadDemoData } from "./demo-data.js";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
@@ -27,5 +29,12 @@ const app = await buildApp({
   rp: { rpId: env.VTX_RP_ID ?? "localhost", origin: env.VTX_ORIGIN ?? "http://localhost:5173" },
 });
 await loadDemoData(db, join(root, "rules/drafts"));
+await loadMdtDemo(db);
+let sweeping = false;
+setInterval(() => {
+  if (sweeping) return;
+  sweeping = true;
+  sweepQueues(db, new Date()).catch((e: Error) => console.error("MDT queue sweep:", e.message)).finally(() => { sweeping = false; });
+}, 60_000).unref();
 await app.listen({ port: Number(env.PORT ?? 3000), host: "127.0.0.1" });
 console.log("VTX API on http://127.0.0.1:" + (env.PORT ?? 3000) + " (development, synthetic data)");

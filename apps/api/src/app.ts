@@ -6,8 +6,10 @@ import {
   GovernanceError, importReleased, listVersions, SignOffService, toEnvelope,
   type Db, type RelyingParty, type ReleasePublisher, type StaffUser,
 } from "@vtx/governance";
+import { createMdtTables } from "@vtx/mod-01-mdt";
 import { DEV_STAFF, registerAuth } from "./auth.js";
 import { registerGovernanceRoutes } from "./governance-routes.js";
+import { registerMdtRoutes } from "./mdt-routes.js";
 
 export interface AppOptions {
   releasedRulesDir: string;
@@ -16,6 +18,8 @@ export interface AppOptions {
   rp: RelyingParty;
   staff?: StaffUser[];
   devSignIn?: boolean;
+  /** Tests set the clock. */
+  now?: () => Date;
 }
 
 export async function buildApp(opts: AppOptions) {
@@ -29,6 +33,7 @@ export async function buildApp(opts: AppOptions) {
     return reply.code(500).send({ error: "INTERNAL", message: "Something went wrong. Nothing was released." });
   });
 
+  await createMdtTables(opts.db);
   // Load and verify every signed rule at start-up. Fail closed: a bad envelope stops the server.
   await importReleased(opts.db, readdirSync(opts.releasedRulesDir)
     .filter((f) => f.endsWith(".vtx.json"))
@@ -41,5 +46,6 @@ export async function buildApp(opts: AppOptions) {
   const { sessionOf } = await registerAuth(app, { db: opts.db, staff, devSignIn: opts.devSignIn ?? false, secureCookie: opts.rp.origin.startsWith("https:") });
   const signOff = new SignOffService(opts.db, opts.rp, opts.publisher);
   registerGovernanceRoutes(app, { db: opts.db, rp: opts.rp, signOff, staff, sessionOf });
+  registerMdtRoutes(app, { db: opts.db, staff, sessionOf, now: opts.now ?? (() => new Date()) });
   return app;
 }

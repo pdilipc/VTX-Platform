@@ -6,6 +6,8 @@ import { ReviewQueue } from "./governance/ReviewQueue";
 import { ReviewPage } from "./governance/ReviewPage";
 import { SecurityKeys } from "./governance/SecurityKeys";
 import { AuditLog, ReleasedRules } from "./governance/Records";
+import { Queues } from "./mdt/Queues";
+import { Team } from "./mdt/Team";
 
 const Pathways = lazy(() => import("./pathways").then((m) => ({ default: m.Pathways })));
 const pathways = <Suspense fallback={<p className="p-6 text-sm text-soft">Loading the rule editor…</p>}><Pathways /></Suspense>;
@@ -14,6 +16,8 @@ interface Route { path: string; label: string; permission: Permission; element: 
 
 /** Add a module's screen here. It opens at #<path> and shows in the menu to people with the permission. */
 const routes = (me: Me): Route[] => [
+  { path: "/queue", label: "My queue", permission: "task:work", element: <Queues me={me} /> },
+  { path: "/team", label: "Team directory", permission: "directory:read", element: <Team me={me} /> },
   { path: "/reviews", label: "CSO review queue", permission: "rule:review", element: <ReviewQueue /> },
   { path: "/pathways", label: "Pathway configurator", permission: "rule:read", element: pathways, fullWidth: true },
   { path: "/released", label: "Live rules", permission: "rule:read", element: <ReleasedRules /> },

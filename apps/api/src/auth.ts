@@ -18,7 +18,12 @@ export const DEV_STAFF: StaffUser[] = [
   { userId: "u-patel", name: "Dr R. Patel", registration: "GMC-6098765", jobTitle: "Clinical Safety Officer", orgIds: ["verada-health-ltd"], roles: ["CSO_APPROVER"] },
   { userId: "u-banerjee", name: "Dr S. Banerjee", registration: "GMC-4512890", jobTitle: "Pathway Author", orgIds: ["verada-health-ltd", "verada-clinics-ltd"], roles: ["PATHWAY_AUTHOR"] },
   { userId: "u-dual", name: "Demo Author-CSO", registration: "DEMO-0001", jobTitle: "Pathway Author and CSO", orgIds: ["verada-health-ltd"], roles: ["PATHWAY_AUTHOR", "CSO_APPROVER"] },
-  { userId: "u-hub", name: "Demo Hub Nurse", registration: "DEMO-0002", jobTitle: "Virtual Hub Nurse", orgIds: ["verada-clinics-ltd"], roles: ["VIRTUAL_WARD_OPERATOR"] },
+  { userId: "u-hub", name: "Demo Hub Nurse", registration: "NMC-00A0001Z", jobTitle: "Virtual Hub Nurse", orgIds: ["verada-clinics-ltd"], roles: ["VIRTUAL_WARD_OPERATOR"] },
+  // MDT demo team (MOD-01). The numbers have the right shape but are made up.
+  { userId: "u-coord", name: "Demo MDT Coordinator", registration: "DEMO-0005", jobTitle: "MDT and Care Coordinator", orgIds: ["verada-clinics-ltd"], roles: ["MDT_COORDINATOR"] },
+  { userId: "u-sleep-a", name: "Demo Sleep Physician A", registration: "GMC-0000001", jobTitle: "Sleep Physician", orgIds: ["verada-clinics-ltd"], roles: ["MDT_CLINICIAN"] },
+  { userId: "u-sleep-b", name: "Demo Sleep Physician B", registration: "GMC-0000002", jobTitle: "Sleep Physician", orgIds: ["verada-clinics-ltd"], roles: ["MDT_CLINICIAN"] },
+  { userId: "u-pharm", name: "Demo Prescribing Pharmacist", registration: "GPhC-0000001", jobTitle: "Independent Prescriber Pharmacist", orgIds: ["verada-clinics-ltd"], roles: ["MDT_CLINICIAN"] },
   { userId: "u-admin", name: "Demo Platform Admin", registration: "DEMO-0003", jobTitle: "Platform Admin", orgIds: ["verada-health-ltd"], roles: ["PLATFORM_ADMIN"] },
   { userId: "u-hca", name: "Demo Visiting HCA", registration: "DEMO-0004", jobTitle: "Visiting HCA", orgIds: ["verada-clinics-ltd"], roles: ["VISITING_HCA"] },
 ];

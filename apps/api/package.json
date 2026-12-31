@@ -14,6 +14,7 @@
     "@gorules/zen-engine": "2.1.12",
     "@vtx/contracts": "workspace:*",
     "@vtx/governance": "workspace:*",
+    "@vtx/mod-01-mdt": "workspace:*",
     "@vtx/rules-core": "workspace:*",
     "fastify": "^5.4.0"
   },

@@ -3,17 +3,21 @@ import { GovernanceError } from "./errors.js";
 
 export type StaffRole =
   | "PATHWAY_AUTHOR" | "SPECIALTY_AUTHOR" | "CSO_APPROVER"
-  | "VIRTUAL_WARD_OPERATOR" | "VISITING_HCA" | "PLATFORM_ADMIN";
+  | "VIRTUAL_WARD_OPERATOR" | "MDT_CLINICIAN" | "MDT_COORDINATOR"
+  | "VISITING_HCA" | "PLATFORM_ADMIN";
 
 export type Permission =
   | "rule:read" | "rule:author" | "rule:submit" | "rule:review" | "rule:sign"
-  | "audit:read" | "key:enrol" | "key:issue-code";
+  | "audit:read" | "key:enrol" | "key:issue-code"
+  | "directory:read" | "directory:manage" | "task:work" | "task:coordinate";
 
 const GRANTS: Record<StaffRole, readonly Permission[]> = {
   PATHWAY_AUTHOR: ["rule:read", "rule:author", "rule:submit"],
   SPECIALTY_AUTHOR: ["rule:read", "rule:author", "rule:submit"],
   CSO_APPROVER: ["rule:read", "rule:review", "rule:sign", "audit:read", "key:enrol"],
-  VIRTUAL_WARD_OPERATOR: ["rule:read"],
+  VIRTUAL_WARD_OPERATOR: ["rule:read", "directory:read", "task:work"],
+  MDT_CLINICIAN: ["rule:read", "directory:read", "task:work"],
+  MDT_COORDINATOR: ["directory:read", "directory:manage", "task:work", "task:coordinate"],
   VISITING_HCA: [], // VTX HCA app only, never the web portal (HAZ-VTX-009)
   PLATFORM_ADMIN: ["audit:read", "key:issue-code"], // cannot author, review or sign
 };

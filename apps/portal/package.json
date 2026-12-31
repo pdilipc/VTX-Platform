@@ -14,6 +14,7 @@
     "@gorules/zen-engine-wasm32-wasip1": "2.1.12",
     "@noble/hashes": "^1.8.0",
     "@simplewebauthn/browser": "14.2.0",
+    "@vtx/mod-01-mdt": "workspace:*",
     "@vtx/mod-02-pathways": "workspace:*",
     "@vtx/rules-core": "workspace:*",
     "@vtx/ui": "workspace:*",

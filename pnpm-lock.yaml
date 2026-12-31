@@ -29,6 +29,9 @@ importers:
       '@vtx/governance':
         specifier: workspace:*
         version: link:../../packages/governance
+      '@vtx/mod-01-mdt':
+        specifier: workspace:*
+        version: link:../../packages/mod-01-mdt
       '@vtx/rules-core':
         specifier: workspace:*
         version: link:../../packages/rules-core
@@ -66,6 +69,9 @@ importers:
       '@simplewebauthn/browser':
         specifier: 14.2.0
         version: 14.2.0
+      '@vtx/mod-01-mdt':
+        specifier: workspace:*
+        version: link:../../packages/mod-01-mdt
       '@vtx/mod-02-pathways':
         specifier: workspace:*
         version: link:../../packages/mod-02-pathways
@@ -137,6 +143,25 @@ importers:
       typescript:
         specifier: ^5.8.0
         version: 5.9.3
+
+  packages/mod-01-mdt:
+    dependencies:
+      '@vtx/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@vtx/governance':
+        specifier: workspace:*
+        version: link:../governance
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.8
+      typescript:
+        specifier: ^5.8.0
+        version: 5.9.3
+      vitest:
+        specifier: ^3.2.0
+        version: 3.2.7(@types/node@22.20.8)(jiti@2.7.0)(lightningcss@1.33.0)
 
   packages/mod-02-pathways:
     dependencies:

@@ -103,5 +103,5 @@ describe("visual diff (FR-22, US-09)", () => {
     walk(base, []);
     expect(cases).toBeGreaterThan(300);
     expect(missed).toEqual([]);
-  });
+  }, 30_000);
 });

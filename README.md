@@ -11,6 +11,7 @@ apps/portal       Staff portal (React + Vite), Verada plum palette.
 packages/rules-core  Canonical hash, editor normaliser, envelope integrity check.
 packages/governance  Roles, audit log, rule versions, CSO sign-off, signed Git releases (MOD-10).
 packages/contracts   Shared types: patient escalation plan (MOD-01) <-> rules runtime (MOD-02), EHR adapter.
+packages/mod-01-mdt  Team directory, register checks, role queues and routing (MOD-01).
 packages/mod-02-pathways  Pathway runtime, data-quality gate and synthetic safety cases (MOD-02).
 packages/ui       Design tokens (plum palette, reserved clinical status colours).
 rules/released    CSO-signed .vtx.json envelopes. Read-only; CSO code-owner review.
@@ -42,13 +43,20 @@ Run `pnpm build`, then the API and the portal in two terminals, and open http://
 The signed release is committed and tagged in `.vtx-dev/release-repo`, not in this repository. Delete `.vtx-dev/` to start again.
 The API needs `git` and `ssh-keygen` on the path (Git for Windows and macOS include both).
 
+### Try the MDT queues (synthetic data)
+Start the API and the portal as above. If you have run VTX before, delete `.vtx-dev/` first.
+1. Sign in as Demo MDT Coordinator. "Needs someone to step in" shows work with no cover.
+2. Sign out, sign in as Demo Prescribing Pharmacist and choose "On duty for 8 hours". The waiting medicines review arrives. Accept and complete it.
+3. As the coordinator, open Team directory to add people and record register checks.
+
 ### Settings
 | Variable | Meaning |
 |---|---|
 | DATABASE_URL | PostgreSQL 14+ connection. Unset: an embedded database in `.vtx-dev/db`. |
 | VTX_RP_ID, VTX_ORIGIN | Host name and full address of the portal, for security keys. |
 | VTX_RELEASE_REPO_DIR, VTX_RELEASE_REMOTE | Dedicated release clone with its own signing key, and the remote to push to. No remote: nothing is pushed. |
-| VTX_TEST_DATABASE_URL | Runs the API tests on this PostgreSQL database. **It is wiped.** |
+| VTX_TEST_DATABASE_URL | Runs the governance API tests on this PostgreSQL database. **It is wiped.** |
+| VTX_TEST_DATABASE_URL_MDT | The same for the MDT API tests. Use a different database, because the two run at the same time. **It is wiped.** |
 
 The API refuses `NODE_ENV=production` until staff SSO replaces the sign-in stub.
 
