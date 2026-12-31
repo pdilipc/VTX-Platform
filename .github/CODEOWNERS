@@ -1,3 +1,5 @@
 # Signed clinical rules: changes need Clinical Safety Officer review.
 /rules/released/   @pdilipc
+/rules/sign-offs/  @pdilipc
 /packages/rules-core/   @pdilipc
+/packages/governance/   @pdilipc

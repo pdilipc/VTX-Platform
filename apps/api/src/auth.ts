@@ -1,0 +1,63 @@
+/**
+ * Staff sign-in. This is a STUB: it signs in a synthetic person without a
+ * password so the workflow can be built and tested. It is registered only when
+ * devSignIn is set, and server.ts refuses that in production. Verada staff SSO
+ * replaces the sign-in route; the session and permission checks stay.
+ */
+import { randomBytes } from "node:crypto";
+import cookie from "@fastify/cookie";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import { GovernanceError, permissionsOf, recordAudit, type Db, type StaffUser } from "@vtx/governance";
+
+export interface Session { id: string; user: StaffUser; expiresAt: number }
+const COOKIE = "vtx_session";
+const HOURS = 8;
+
+/** Synthetic people. Names and registrations are the personas in VTX-SDB-004 and VTX-FRD-004, not real records. */
+export const DEV_STAFF: StaffUser[] = [
+  { userId: "u-patel", name: "Dr R. Patel", registration: "GMC-6098765", jobTitle: "Clinical Safety Officer", orgIds: ["verada-health-ltd"], roles: ["CSO_APPROVER"] },
+  { userId: "u-banerjee", name: "Dr S. Banerjee", registration: "GMC-4512890", jobTitle: "Pathway Author", orgIds: ["verada-health-ltd", "verada-clinics-ltd"], roles: ["PATHWAY_AUTHOR"] },
+  { userId: "u-dual", name: "Demo Author-CSO", registration: "DEMO-0001", jobTitle: "Pathway Author and CSO", orgIds: ["verada-health-ltd"], roles: ["PATHWAY_AUTHOR", "CSO_APPROVER"] },
+  { userId: "u-hub", name: "Demo Hub Nurse", registration: "DEMO-0002", jobTitle: "Virtual Hub Nurse", orgIds: ["verada-clinics-ltd"], roles: ["VIRTUAL_WARD_OPERATOR"] },
+  { userId: "u-admin", name: "Demo Platform Admin", registration: "DEMO-0003", jobTitle: "Platform Admin", orgIds: ["verada-health-ltd"], roles: ["PLATFORM_ADMIN"] },
+  { userId: "u-hca", name: "Demo Visiting HCA", registration: "DEMO-0004", jobTitle: "Visiting HCA", orgIds: ["verada-clinics-ltd"], roles: ["VISITING_HCA"] },
+];
+
+export async function registerAuth(app: FastifyInstance, opts: { db: Db; staff: StaffUser[]; devSignIn: boolean; secureCookie: boolean }) {
+  await app.register(cookie);
+  const sessions = new Map<string, Session>();
+
+  const view = (u: StaffUser) => ({ userId: u.userId, name: u.name, registration: u.registration, jobTitle: u.jobTitle, orgIds: u.orgIds, roles: u.roles, permissions: permissionsOf(u) });
+
+  const sessionOf = (req: FastifyRequest): Session => {
+    const s = sessions.get(req.cookies[COOKIE] ?? "");
+    if (!s || s.expiresAt < Date.now()) throw new GovernanceError(401, "NOT_SIGNED_IN", "Sign in to continue.");
+    return s;
+  };
+
+  if (opts.devSignIn) {
+    app.get("/api/v1/auth/dev-staff", async () => opts.staff.map(view));
+    app.post<{ Body: { userId: string } }>("/api/v1/auth/dev-sign-in", {
+      schema: { body: { type: "object", required: ["userId"], properties: { userId: { type: "string", maxLength: 100 } } } },
+    }, async (req, reply) => {
+      const user = opts.staff.find((u) => u.userId === req.body.userId);
+      if (!user) throw new GovernanceError(401, "UNKNOWN_USER", "Unknown staff member.");
+      // HAZ-VTX-009: visiting HCAs use the HCA app, not this portal.
+      if (!permissionsOf(user).length) throw new GovernanceError(403, "WRONG_CHANNEL", "Visiting HCAs use the VTX HCA app, not the staff portal.");
+      const now = Date.now();
+      for (const [id, s] of sessions) if (s.expiresAt < now) sessions.delete(id);
+      const session: Session = { id: randomBytes(32).toString("base64url"), user, expiresAt: now + HOURS * 3_600_000 };
+      sessions.set(session.id, session);
+      await recordAudit(opts.db, { type: "STAFF_SIGNED_IN", orgId: user.orgIds[0]!, actor: user, subject: { userId: user.userId }, detail: { method: "DEV_STUB" } });
+      reply.setCookie(COOKIE, session.id, { path: "/", httpOnly: true, sameSite: "strict", secure: opts.secureCookie, maxAge: HOURS * 3600 });
+      return view(user);
+    });
+  }
+  app.get("/api/v1/auth/me", async (req) => view(sessionOf(req).user));
+  app.post("/api/v1/auth/sign-out", async (req, reply) => {
+    sessions.delete(req.cookies[COOKIE] ?? "");
+    reply.clearCookie(COOKIE, { path: "/" });
+    return { ok: true };
+  });
+  return { sessionOf };
+}

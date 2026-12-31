@@ -1,0 +1,23 @@
+@import "tailwindcss";
+
+/* Verada plum palette (D3), from packages/ui. Status colours are for clinical alert tiers and review state only. */
+@theme {
+  --color-plum-900: #4A1030;
+  --color-plum-600: #C2185B;
+  --color-plum-300: #F48FB1;
+  --color-plum-50: #FDF3F7;
+  --color-plum-25: #F7F2F5;
+  --color-line: #E6D9E0;
+  --color-ink: #2B1420;
+  --color-soft: #6B5561;
+  --color-ok: #2E7D32;
+  --color-ok-bg: #E8F3E9;
+  --color-bad: #B3261E;
+  --color-bad-bg: #FBEAE9;
+  --color-warn: #8A5200;
+  --color-warn-bg: #FDF1DF;
+}
+body { margin: 0; background: var(--color-plum-25); color: var(--color-ink); font-family: system-ui, sans-serif; }
+:focus-visible { outline: 3px solid var(--color-plum-600); outline-offset: 2px; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
