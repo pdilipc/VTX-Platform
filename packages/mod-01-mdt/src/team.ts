@@ -1,7 +1,7 @@
 /** Team directory: who is in the MDT, what they may do, and whether they can be given work now. */
 import { randomUUID } from "node:crypto";
 import { appendAudit, GovernanceError, normaliseRegistration, permissionsOf, requirePermission, type Queryable, type StaffUser } from "@vtx/governance";
-import { cleanNumber, confirmationsFor, needsRegistration, registrationProblem, type PathwayKey, type Registration, type TeamRole } from "./roles.js";
+import { cleanNumber, confirmationsFor, needsRegistration, registrationProblem, VISITING_ROLES, type PathwayKey, type Registration, type TeamRole } from "./roles.js";
 import type { CheckOutcome, RegistrationCheck, TeamMember } from "./routing.js";
 
 export const refuse = (status: number, code: string, message: string) => new GovernanceError(status, code, message);
@@ -44,8 +44,11 @@ function validated(input: MemberInput, orgId: string, staff: StaffUser[]): Membe
   if (input.userId) {
     const user = staff.find((s) => s.userId === input.userId && s.orgIds.includes(orgId));
     if (!user) throw refuse(400, "UNKNOWN_SIGN_IN", "That sign-in does not belong to this organisation.");
-    if (user.roles.includes("VISITING_HCA")) throw refuse(400, "WRONG_CHANNEL", "Visiting HCAs use the VTX HCA app, not the MDT queues.");
-    if (!permissionsOf(user).includes("task:work")) throw refuse(400, "SIGN_IN_CANNOT_WORK", "That sign-in has no MDT access, so it could not accept work.");
+    const can = permissionsOf(user);
+    if (can.includes("task:own") && !can.includes("task:work") && !input.roles.every((r) => VISITING_ROLES.includes(r))) {
+      throw refuse(400, "VISITING_ONLY", "That sign-in is for home visits only. Choose community nurse or healthcare assistant.");
+    }
+    if (!can.includes("task:own")) throw refuse(400, "SIGN_IN_CANNOT_WORK", "That sign-in has no MDT access, so it could not accept work.");
     if (registration && normaliseRegistration(user.registration) !== normaliseRegistration(registration.regulator + registration.number)) {
       throw refuse(400, "REGISTRATION_MISMATCH", "The registration on that sign-in is different. Check it is the same person.");
     }
@@ -112,7 +115,7 @@ export async function recordCheck(q: Queryable, actor: StaffUser, orgId: string,
 /** People set their own duty; a coordinator can set anyone's. It always has an end, so a forgotten switch cannot leave someone on duty. */
 export async function setDuty(q: Queryable, actor: StaffUser, orgId: string, memberId: string, until: string | null, now: Date): Promise<TeamMember> {
   const m = await getMember(q, orgId, memberId);
-  requirePermission(actor, m.userId === actor.userId ? "task:work" : "directory:manage");
+  requirePermission(actor, m.userId === actor.userId ? "task:own" : "directory:manage");
   if (until) {
     const t = new Date(until).getTime();
     if (!(t > now.getTime()) || t > now.getTime() + DAY) throw refuse(400, "BAD_DATE", "Duty must end within the next 24 hours.");

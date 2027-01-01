@@ -184,7 +184,18 @@ const STATEMENTS = [
     UNIQUE (case_id, version),
     CHECK ((agreed AND version = 1) OR length(trim(coalesce(rationale, ''))) > 0)
   )`,
-  ...["mdt_results", "mdt_lists", "mdt_list_entries", "mdt_assessments", "mdt_advice", "mdt_decisions"].map((t) => `CREATE OR REPLACE TRIGGER ${t}_keep BEFORE UPDATE OR DELETE ON ${t} FOR EACH ROW EXECUTE FUNCTION mdt_keep()`),
+  // Each save of a patient's details is a new version. The highest one is current.
+  `CREATE TABLE IF NOT EXISTS mdt_patients (
+    org_id      text NOT NULL,
+    patient_ref text NOT NULL,
+    version     integer NOT NULL CHECK (version > 0),
+    card        jsonb NOT NULL,
+    saved_by    jsonb NOT NULL,
+    saved_at    timestamptz NOT NULL,
+    PRIMARY KEY (org_id, patient_ref, version)
+  )`,
+  `CREATE INDEX IF NOT EXISTS audit_by_patient ON audit_log ((entry->'subject'->>'patientRef'))`,
+  ...["mdt_patients", "mdt_results", "mdt_lists", "mdt_list_entries", "mdt_assessments", "mdt_advice", "mdt_decisions"].map((t) => `CREATE OR REPLACE TRIGGER ${t}_keep BEFORE UPDATE OR DELETE ON ${t} FOR EACH ROW EXECUTE FUNCTION mdt_keep()`),
   `CREATE OR REPLACE FUNCTION mdt_guard_case() RETURNS trigger LANGUAGE plpgsql AS $$
   BEGIN
     IF TG_OP = 'UPDATE' AND OLD.listed_lock IS NULL AND OLD.withdrawn_at IS NULL

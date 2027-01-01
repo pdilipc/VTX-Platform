@@ -1,12 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
-import type { CaseSummary, LockedList, MdtList as Data } from "@vtx/mod-01-mdt";
+import type { CaseSummary, LockedList, MdtList as BaseList } from "@vtx/mod-01-mdt";
 import { CHECKS, type CheckCode } from "@vtx/mod-01-mdt/readiness";
 import { TRACKS } from "@vtx/mod-01-mdt/tracks";
 import { post, type Me } from "../api";
 import { Button, Card, Chip, Loading, Note, Title, useGet } from "../ui";
 import { MdtCase } from "./MdtCase";
-import { Field, field, Rows, ukTime, useAction } from "./shared";
+import { Field, field, named, Rows, ukTime, useAction } from "./shared";
 
+type Data = BaseList & { names: Record<string, string> };
 type Act = ReturnType<typeof useAction>;
 const names = (codes: CheckCode[]) => codes.map((c) => CHECKS[c].label).join(", ");
 const recommended = (s: CaseSummary) => s.advice?.track ? `Track ${s.advice.track}, ${TRACKS[s.advice.track]}` : s.advice?.label ?? (s.assessed ? "No recommendation" : "Assessment not recorded");
@@ -29,21 +30,21 @@ const CaseLine = ({ id, patient, question, status, meta }: { id: string; patient
   </a></li>
 );
 
-function Meeting({ l }: { l: LockedList }) {
+function Meeting({ l, names: people }: { l: LockedList; names: Data["names"] }) {
   const listed = l.entries.filter((e) => e.outcome === "LISTED");
   const [todo, done, held] = [urgentFirst(listed.filter((e) => !e.decision)), listed.filter((e) => e.decision), l.entries.filter((e) => e.outcome === "HELD")];
   return (
     <>
       <Rows heading="To decide" count={todo.length} empty="Every listed case has a decision.">
-        {todo.map((e) => <CaseLine key={e.caseId} id={e.caseId} patient={e.patientRef} question={e.question}
+        {todo.map((e) => <CaseLine key={e.caseId} id={e.caseId} patient={named(people, e.patientRef)} question={e.question}
           status={<>{isUrgent(e) && <Chip tone="bad">▲ Urgent</Chip>}{e.changedSince.length > 0 && <Chip tone="warn">! New results</Chip>}</>}
           meta={<><span className="block">{recommended(e)}</span><span className="block text-soft">Waiting {span(Date.now() - Date.parse(e.addedAtUtc))}</span></>} />)}
       </Rows>
       <Rows heading="Decided" count={done.length} empty="No decisions yet.">
-        {done.map((e) => <CaseLine key={e.caseId} id={e.caseId} patient={e.patientRef} question={e.question}
+        {done.map((e) => <CaseLine key={e.caseId} id={e.caseId} patient={named(people, e.patientRef)} question={e.question}
           meta={<><span className="block">{decided(e)}</span><span className="block text-soft">{e.decision!.decidedBy.name}</span></>} />)}
       </Rows>
-      {held.length > 0 && <p className="text-sm text-soft">Not listed, results missing at the lock: {held.map((e) => `${e.patientRef} (${names(e.missing)})`).join("; ")}.</p>}
+      {held.length > 0 && <p className="text-sm text-soft">Not listed, results missing at the lock: {held.map((e) => `${named(people, e.patientRef)} (${names(e.missing)})`).join("; ")}.</p>}
     </>
   );
 }
@@ -89,17 +90,17 @@ function List({ me, next }: { me: Me; next: boolean }) {
       {act.problem}
       {!showNext && list ? <>
         {data.lists.length > 1 && <div className="max-w-xs"><Field label="List"><select className={field} value={list.lockAtUtc} onChange={(e) => setLockAt(e.target.value)}>{data.lists.map((l) => <option key={l.lockAtUtc} value={l.lockAtUtc}>{ukTime(l.lockAtUtc)}</option>)}</select></Field></div>}
-        <Meeting key={list.lockAtUtc} l={list} />
+        <Meeting key={list.lockAtUtc} l={list} names={data.names} />
       </> : <>
         <p className="text-sm text-soft">Locks in {span(Date.parse(data.nextLockUtc) - Date.now())}. Only complete cases are listed.</p>
         {adding && <NewCase act={act} onClose={() => setAdding(false)} />}
         <Rows heading="On hold" count={held.length} empty="Nothing is on hold.">
-          {held.map((c) => <CaseLine key={c.caseId} id={c.caseId} patient={c.patientRef} question={c.question}
+          {held.map((c) => <CaseLine key={c.caseId} id={c.caseId} patient={named(data.names, c.patientRef)} question={c.question}
             status={<>{isUrgent(c) && <Chip tone="bad">▲ Urgent</Chip>}{c.timesHeld > 0 && <Chip tone="warn">! Held before</Chip>}</>}
             meta={<><span className="block">Missing</span><span className="block text-soft">{names(c.missing)}</span></>} />)}
         </Rows>
         <Rows heading="Complete" count={ready.length} sub="All results are there. It does not mean they are normal." empty="No case is complete yet.">
-          {ready.map((c) => <CaseLine key={c.caseId} id={c.caseId} patient={c.patientRef} question={c.question} status={isUrgent(c) && <Chip tone="bad">▲ Urgent</Chip>} meta={recommended(c)} />)}
+          {ready.map((c) => <CaseLine key={c.caseId} id={c.caseId} patient={named(data.names, c.patientRef)} question={c.question} status={isUrgent(c) && <Chip tone="bad">▲ Urgent</Chip>} meta={recommended(c)} />)}
         </Rows>
       </>}
     </div>

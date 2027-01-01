@@ -27,11 +27,16 @@ export const TEAM_ROLES = {
   // Held MDT cases go to these two (MDT-FR-02). Not in MDT-FR-01, and which register to require is a clinical lead decision.
   SLEEP_PHYSIOLOGIST: { label: "Sleep physiologist", registers: [] },
   PHLEBOTOMIST: { label: "Phlebotomist", registers: [] },
+  // Home visits, from the V3.1 prototype.
+  COMMUNITY_NURSE: { label: "Community nurse", registers: [{ regulator: "NMC" }], confirm: "The register shows a registered nurse, not a nursing associate" },
+  HEALTHCARE_ASSISTANT: { label: "Healthcare assistant", registers: [] },
   MDT_COORDINATOR: { label: "MDT and care coordinator", registers: [] },
 } as const satisfies Record<string, TeamRoleInfo>;
 
 export type TeamRole = keyof typeof TEAM_ROLES;
 export const TEAM_ROLE_IDS = Object.keys(TEAM_ROLES) as TeamRole[];
+/** Sign-ins for visiting staff can hold only these, so they are never offered an alert or an MDT case. */
+export const VISITING_ROLES: readonly TeamRole[] = ["COMMUNITY_NURSE", "HEALTHCARE_ASSISTANT"];
 export const roleInfo = (r: TeamRole): TeamRoleInfo => TEAM_ROLES[r];
 
 /** Same keys as PathwayDefinition.key in @vtx/mod-02-pathways. */

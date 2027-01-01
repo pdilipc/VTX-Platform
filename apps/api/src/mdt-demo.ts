@@ -1,8 +1,9 @@
 /** Development only. A made-up MDT and made-up work for Verada Clinics Ltd. Nobody here is real. */
 import type { EhrAdapter } from "@vtx/contracts";
 import type { Db } from "@vtx/governance";
-import { addCase, recordAssessment, type Answers, recordResult, ukDate, type CheckCode, addMember, createTask, listMembers, recordCheck, setDuty, confirmationsFor, FALLBACK, setPlan, type MemberInput, type TeamRole } from "@vtx/mod-01-mdt";
+import { acceptTask, addCase, recordAssessment, type Answers, recordResult, ukDate, type CheckCode, addMember, createTask, listMembers, recordCheck, setDuty, confirmationsFor, FALLBACK, setPlan, type MemberInput, type TeamRole } from "@vtx/mod-01-mdt";
 import { DEV_STAFF } from "./auth.js";
+import { loadDemoPatients } from "./demo-patients.js";
 
 const ORG = "verada-clinics-ltd";
 type Reg = NonNullable<MemberInput["registration"]>["regulator"];
@@ -21,6 +22,15 @@ const TEAM: [name: string, role: TeamRole, reg: [Reg, string] | null, userId: st
   ["Demo Occupational Therapist", "OCCUPATIONAL_THERAPIST", ["HCPC", "OT000001"], null, ["virtual-ward"], "checked"],
   ["Demo Speech Therapist", "SPEECH_LANGUAGE_THERAPIST", ["HCPC", "SL000001"], null, ["virtual-ward"], "unchecked"],
   ["Demo Specialist Nurse", "SPECIALIST_NURSE", ["NMC", "00A0002Z"], null, ["sleep"], "checked"],
+  // From the V3.1 MDT prototype.
+  ["S. Okafor RN", "VIRTUAL_HUB_NURSE", ["NMC", "00A0003Z"], "u-okafor", ["virtual-ward"], "duty"],
+  ["Dr K. Rao", "VIRTUAL_WARD_MD", ["GMC", "0000005"], "u-rao", ["virtual-ward"], "duty"],
+  ["R. Shah", "IP_PHARMACIST", ["GPhC", "0000002"], "u-shah", ["sleep", "virtual-ward"], "duty"],
+  ["Dr A. Mensah", "CBTI_THERAPIST", ["HCPC", "PYL000002"], "u-mensah", ["sleep"], "duty"],
+  ["Dr F. Hussain", "SLEEP_PHYSICIAN", ["GMC", "0000006"], "u-hussain", ["sleep"], "duty"],
+  ["L. Hughes RN", "SPECIALIST_NURSE", ["NMC", "00A0004Z"], "u-hughes", ["sleep"], "duty"],
+  ["A. Reid RN", "COMMUNITY_NURSE", ["NMC", "00A0006Z"], "u-reid", ["virtual-ward"], "duty"],
+  ["T. Brown", "HEALTHCARE_ASSISTANT", null, "u-brown", ["virtual-ward"], "duty"],
 ];
 
 /** An uncomplicated patient. Demo cases change what matters. */
@@ -30,19 +40,41 @@ const PLAIN: Answers = {
 };
 
 export async function loadMdtDemo(db: Db, ehr: EhrAdapter, now = new Date()): Promise<void> {
+  await loadTeamAndWork(db, ehr, now);
+  await loadDemoPatients(db, { ...DEV_STAFF.find((u) => u.userId === "u-coord")!, userId: "demo-set-up", name: "Demo set-up", registration: "DEMO-SETUP" }, ORG, now);
+}
+
+async function loadTeamAndWork(db: Db, ehr: EhrAdapter, now: Date): Promise<void> {
   const later = (hours: number) => new Date(now.getTime() + hours * 3_600_000).toISOString();
   const coord = DEV_STAFF.find((u) => u.userId === "u-coord")!;
   // The coordinator cannot check their own entry, so set-up is done by a separate, clearly named demo person.
   const setUp = { ...coord, userId: "demo-set-up", name: "Demo set-up", registration: "DEMO-SETUP" };
-  if ((await listMembers(db, ORG)).length) return;
+  const there = await listMembers(db, ORG);
+  // A team saved by an earlier version only gets the demo people who were added since.
+  const missing = TEAM.filter(([, , , userId]) => !there.length || (userId && !there.some((m) => m.userId === userId)));
   await db.tx(async (q) => {
-    for (const [name, role, reg, userId, pathways, state] of TEAM) {
+    for (const [name, role, reg, userId, pathways, state] of missing) {
       const m = await addMember(q, setUp, ORG, { name, roles: [role], pathways, userId, registration: reg && { regulator: reg[0], number: reg[1] } }, DEV_STAFF);
       if (reg && state !== "unchecked") await recordCheck(q, setUp, ORG, m.memberId, { outcome: "CLEAR", nextCheckDue: later(24 * 90), confirmed: confirmationsFor([role]) }, now);
       if (state === "duty") await setDuty(q, setUp, ORG, m.memberId, later(10), now);
     }
     const task = (n: number, title: string, role: TeamRole, pathway: "sleep" | "virtual-ward", priority: "URGENT" | "ROUTINE", hours: number) =>
       createTask(q, coord, ORG, { patientRef: `SYN-000${n}`, episodeRef: `EP-SYN-000${n}`, title, role, pathway, priority, dueAt: later(hours) }, now);
+    if (missing.some(([, , , userId]) => userId === "u-brown")) {
+      await task(7, "Home visit: blood pressure cuff set-up and first reading", "HEALTHCARE_ASSISTANT", "virtual-ward", "ROUTINE", 4);
+      const sensor = await task(4, "Home visit: check the oximeter, no readings since 02:00", "HEALTHCARE_ASSISTANT", "virtual-ward", "ROUTINE", 2);
+      await acceptTask(q, DEV_STAFF.find((u) => u.userId === "u-brown")!, ORG, sensor.taskId, now);
+      await task(8, "Home visit: blood pressure recheck after medicines change", "COMMUNITY_NURSE", "virtual-ward", "ROUTINE", 3);
+      await task(9, "Home visit: wound review with photo", "COMMUNITY_NURSE", "virtual-ward", "ROUTINE", 27);
+      // Enough work for each role that every demo person finds something on their Today page.
+      await task(5, "Mood and anxiety review before sleep therapy starts", "CBTI_THERAPIST", "sleep", "ROUTINE", 6);
+      await task(1, "Call patient: mask leak and less than 4 hours of CPAP a night", "SPECIALIST_NURSE", "sleep", "ROUTINE", 5);
+      await task(3, "Review sleep study result after weight change", "SLEEP_PHYSICIAN", "sleep", "ROUTINE", 30);
+      await task(6, "Daily review by video", "VIRTUAL_WARD_MD", "virtual-ward", "ROUTINE", 3);
+      await task(8, "Agree the escalation plan", "VIRTUAL_WARD_MD", "virtual-ward", "ROUTINE", 26);
+      await task(6, "Missed check-in yesterday: call patient", "VIRTUAL_HUB_NURSE", "virtual-ward", "ROUTINE", 2);
+    }
+    if (there.length) return;
     await task(1, "Review sleep study result before the MDT", "SLEEP_PHYSICIAN", "sleep", "ROUTINE", 48);
     await task(2, "Same-day review: patient reported drowsy driving", "SLEEP_PHYSICIAN", "sleep", "URGENT", 4);
     await task(3, "Medicines review: sedating medicines with untreated sleep apnoea", "IP_PHARMACIST", "sleep", "ROUTINE", 72);
@@ -65,6 +97,7 @@ export async function loadMdtDemo(db: Db, ehr: EhrAdapter, now = new Date()): Pr
     await mdtCase(now, 10, "Oral device or CPAP?", { bmi: 27.4, ahi: 18, odi: 16, awakeSpo2: 97, ferritin: 110 });
     await mdtCase(now, 11, "Suitable for home CPAP set-up?", { bmi: 36.2, ahi: 41, odi: 38, awakeSpo2: 95 });
   });
+  if (there.length) return;
   await setPlan(db, ehr, DEV_STAFF.find((u) => u.userId === "u-ward-md")!, ORG, {
     patientRef: "SYN-0006", episodeRef: "EP-SYN-0006", customThresholds: { spo2Red: 88, rrAmber: 24 }, basedOnVersion: 0, reviewDue: later(24 * 28),
     contacts: { ...FALLBACK, RED_ALERT: [{ role: "VIRTUAL_WARD_MD", userId: "u-ward-md", responseSlaMinutes: 30 }, { role: "VIRTUAL_HUB_NURSE", responseSlaMinutes: 30 }] },

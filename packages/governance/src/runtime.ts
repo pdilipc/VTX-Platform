@@ -38,9 +38,9 @@ export interface RecordedDecision extends Decision {
 
 export interface LedgerVersion {
   semanticVersion: string; status: "APPROVED_ACTIVE" | "SUPERSEDED"; jdmGraphSha256: string; signedBy: string; signedAtUtc: string; gitReleaseTag: string;
-  tests: string | null; runProblem: string | null; canRollBackTo: boolean;
+  tests: string | null; runProblem: string | null; canRollBackTo: boolean; hazardLogId: string | null;
 }
-export interface ProductionRule { ruleId: string; live: LedgerVersion | null; versions: LedgerVersion[] }
+export interface ProductionRule { ruleId: string; /** Written pathways have a name. */ name: string | null; live: LedgerVersion | null; versions: LedgerVersion[] }
 export interface StreamItem {
   seq: number; decisionId: string; atUtc: string; patientRef: string | null; ruleId: string; semanticVersion: string; jdmGraphSha256: string;
   matched: string | null; outcome: string; kind: string; compositionUid: string | null; latencyMs: number;
@@ -103,7 +103,8 @@ export class RuntimeService {
       const mine = all.filter((v) => v.ruleId === ruleId).sort((a, b) => compareVersions(b.semanticVersion, a.semanticVersion));
       const live = mine.find((v) => v.status === "APPROVED_ACTIVE");
       const versions = mine.map((v) => this.ledger(v, live));
-      return { ruleId, live: versions.find((v) => v.status === "APPROVED_ACTIVE") ?? null, versions };
+      const name = (live ?? mine[0])?.pathwayContent?.name;
+      return { ruleId, name: typeof name === "string" ? name : null, live: versions.find((v) => v.status === "APPROVED_ACTIVE") ?? null, versions };
     });
   }
 
@@ -114,6 +115,7 @@ export class RuntimeService {
       semanticVersion: v.semanticVersion, status: v.status as LedgerVersion["status"], jdmGraphSha256: v.jdmSha256, signedBy: a.signedBy, signedAtUtc: a.signedAtUtc,
       gitReleaseTag: a.gitReleaseTag, tests: v.verification && `${v.verification.passedCases}/${v.verification.totalCases}`, runProblem: problem,
       canRollBackTo: !problem && !!live && compareVersions(v.semanticVersion, live.semanticVersion) < 0,
+      hazardLogId: v.hazardLogId ?? a.hazardLogId ?? null,
     };
   }
 

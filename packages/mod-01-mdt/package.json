@@ -10,6 +10,7 @@
     "./limits": { "types": "./dist/limits.d.ts", "default": "./dist/limits.js" },
     "./readiness": { "types": "./dist/readiness.d.ts", "default": "./dist/readiness.js" },
     "./tracks": { "types": "./dist/tracks.d.ts", "default": "./dist/tracks.js" },
+    "./patient-card": { "types": "./dist/patient-card.d.ts", "default": "./dist/patient-card.js" },
     "./roles": { "types": "./dist/roles.d.ts", "default": "./dist/roles.js" }
   },
   "scripts": {

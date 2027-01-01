@@ -2,7 +2,8 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import type { Permission } from "@vtx/governance";
 import { get, post, type Me } from "./api";
 import logo from "./assets/verada-logo.png";
-import { Button, Card, Note, Title, useGet } from "./ui";
+import { Button, Note } from "./ui";
+import { SignIn } from "./signin/SignIn";
 import { ReviewQueue } from "./governance/ReviewQueue";
 import { ReviewPage } from "./governance/ReviewPage";
 import { SecurityKeys } from "./governance/SecurityKeys";
@@ -12,8 +13,12 @@ import { Queues } from "./mdt/Queues";
 import { MdtList } from "./mdt/MdtList";
 import { Plans } from "./mdt/Plans";
 import { Team } from "./mdt/Team";
+import { Patients } from "./mdt/Patients";
+import { PatientPage } from "./mdt/PatientPage";
+import { Today } from "./mdt/Today";
 
 const Pathways = lazy(() => import("./pathways").then((m) => ({ default: m.Pathways })));
+const Hazards = lazy(() => import("./governance/Hazards").then((m) => ({ default: m.Hazards })));
 const pathways = (me: Me) => <Suspense fallback={<p className="p-6 text-sm text-soft">Loading the rule editor…</p>}><Pathways me={me} /></Suspense>;
 
 interface Route {
@@ -24,11 +29,14 @@ interface Route {
 
 /** Add a module's screen here. It opens at #<path> and shows in the menu to people with the permission. */
 const routes = (me: Me): Route[] => [
+  { path: "/today", label: "Today", permission: "task:own", element: <Today me={me} /> },
+  { path: "/patients", label: "Patients", permission: "task:work", element: <Patients /> },
   { path: "/queue", label: "My queue", permission: "task:work", element: <Queues me={me} /> },
   { path: "/mdt", label: "Sleep MDT", permission: "task:work", element: <MdtList me={me} /> },
   { path: "/plans", label: "Escalation plans", permission: "directory:read", element: <Plans me={me} /> },
   { path: "/team", label: "Team directory", permission: "directory:read", element: <Team me={me} /> },
   { path: "/reviews", label: "CSO review queue", permission: "rule:review", element: <ReviewQueue />, section: "Clinical governance" },
+  { path: "/hazards", label: "Hazards", permission: "rule:review", element: <Suspense fallback={null}><Hazards /></Suspense>, section: "Clinical governance" },
   { path: "/pathways", label: "Pathways", permission: "rule:read", element: pathways(me), fullWidth: true, section: "Clinical governance" },
   { path: "/production", label: "Production rules", permission: "rule:read", element: <Production me={me} />, section: "Clinical governance" },
   { path: "/keys", label: me.permissions.includes("key:issue-code") ? "Enrolment codes" : "Security keys", permission: me.permissions.includes("key:issue-code") ? "key:issue-code" : "key:enrol", element: <SecurityKeys me={me} />, section: "Clinical governance" },
@@ -44,26 +52,6 @@ function useHash() {
   return hash;
 }
 
-function SignIn({ onDone }: { onDone: (m: Me) => void }) {
-  const { data, error } = useGet<Me[]>("/auth/dev-staff");
-  const [problem, setProblem] = useState<string | null>(null);
-  return (
-    <main className="mx-auto max-w-xl space-y-4 p-6">
-      <img src={logo} alt="Verada" className="h-28" />
-      <Title sub="Development sign-in with synthetic staff. Verada staff SSO replaces this screen.">VTX staff portal</Title>
-      {(problem ?? error) && <Note tone="bad">{problem ?? error}</Note>}
-      <Card className="space-y-2">
-        {data?.map((u) => (
-          <Button key={u.userId} className="flex w-full items-center justify-between gap-3 py-2 text-left"
-            onClick={() => post<Me>("/auth/dev-sign-in", { userId: u.userId }).then(onDone, (e: Error) => setProblem(e.message))}>
-            <span>{u.name}</span><span className="text-xs font-normal text-soft">{u.jobTitle} · {u.registration}</span>
-          </Button>
-        ))}
-      </Card>
-    </main>
-  );
-}
-
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const hash = useHash();
@@ -77,6 +65,7 @@ export function App() {
   if (me === null) return <SignIn onDone={setMe} />;
 
   const menu = routes(me).filter((r) => me.permissions.includes(r.permission));
+  const patient = me.permissions.includes("task:own") ? /^\/patients\/([^/]+)$/.exec(hash)?.[1] : undefined;
   const review = /^\/reviews\/([^/]+)\/([^/]+)$/.exec(hash);
   const current = menu.find((r) => hash.startsWith(r.path)) ?? menu[0];
   const signOut = () => post("/auth/sign-out").finally(() => { window.location.hash = ""; setMe(null); });
@@ -115,7 +104,7 @@ export function App() {
           <Button onClick={signOut}>Sign out</Button>
         </header>
         <main className={current?.fullWidth ? "" : "p-4 md:p-6"}>
-          {review && menu.some((r) => r.path === "/reviews")
+          {patient ? <PatientPage key={hash} patientRef={decodeURIComponent(patient)} me={me} /> : review && menu.some((r) => r.path === "/reviews")
             ? <ReviewPage key={hash} ruleId={decodeURIComponent(review[1]!)} version={decodeURIComponent(review[2]!)} />
             : current?.element ?? <Note tone="warn">Your role has no screens in this portal yet.</Note>}
         </main>

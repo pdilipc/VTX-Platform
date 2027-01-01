@@ -102,11 +102,20 @@ export async function routeWaiting(q: Queryable, orgId: string, now: Date): Prom
   }
 }
 
-export async function signedInMember(q: Queryable, actor: StaffUser, orgId: string): Promise<TeamMember> {
-  requirePermission(actor, "task:work");
+async function inDirectory(q: Queryable, actor: StaffUser, orgId: string): Promise<TeamMember> {
   const m = await memberOf(q, orgId, actor.userId);
   if (!m) throw refuse(403, "NOT_IN_DIRECTORY", "You are not in this team directory. Ask the MDT coordinator to add you.");
   return m;
+}
+/** For plans, results and decisions. Visiting staff are refused here. */
+export async function signedInMember(q: Queryable, actor: StaffUser, orgId: string): Promise<TeamMember> {
+  requirePermission(actor, "task:work");
+  return inDirectory(q, actor, orgId);
+}
+/** For a person's own tasks and visits. */
+async function worker(q: Queryable, actor: StaffUser, orgId: string): Promise<TeamMember> {
+  requirePermission(actor, "task:own");
+  return inDirectory(q, actor, orgId);
 }
 export const WHY: Record<Unavailable, string> = {
   LEFT_TEAM: "no longer in the team", NO_SIGN_IN: "has no portal sign-in", NOT_CHECKED: "registration has not been checked",
@@ -117,8 +126,10 @@ export const WHY: Record<Unavailable, string> = {
 /** Accept work offered to you, or take over work whose owner is missing or cannot do it now. */
 export async function acceptTask(q: Queryable, actor: StaffUser, orgId: string, taskId: string, now: Date): Promise<Task> {
   await lockQueues(q, orgId);
-  const me = await signedInMember(q, actor, orgId);
+  const me = await worker(q, actor, orgId);
   const t = await getOpen(q, orgId, taskId);
+  // Visiting staff work from the visits they are given and cannot pick up others.
+  if (t.ownerId !== me.memberId) requirePermission(actor, "task:work");
   const blocked = whyNot(me, t, now);
   if (blocked) throw refuse(403, blocked, `You cannot take this task: ${WHY[blocked]}.`);
   if (t.ownerId === me.memberId && t.status === "ACCEPTED") return t;
@@ -139,7 +150,7 @@ export const needNote = (s: string, what: string) => {
 /** Callers then run advanceAlerts, so an alert nobody in this role can take moves to the next contact at once. */
 export async function handBack(q: Queryable, actor: StaffUser, orgId: string, taskId: string, reason: string, now: Date): Promise<Task> {
   await lockQueues(q, orgId);
-  const me = await signedInMember(q, actor, orgId);
+  const me = await worker(q, actor, orgId);
   const t = await getOpen(q, orgId, taskId);
   if (t.ownerId !== me.memberId) throw refuse(403, "NOT_YOURS", "Only the owner can hand a task back.");
   const why = needNote(reason, "Say why you are handing this back.");
@@ -151,7 +162,7 @@ export async function handBack(q: Queryable, actor: StaffUser, orgId: string, ta
 
 export async function completeTask(q: Queryable, actor: StaffUser, orgId: string, taskId: string, evidence: string, now: Date): Promise<Task> {
   await lockQueues(q, orgId);
-  const me = await signedInMember(q, actor, orgId);
+  const me = await worker(q, actor, orgId);
   const t = await getOpen(q, orgId, taskId);
   if (t.ownerId !== me.memberId || t.status !== "ACCEPTED") throw refuse(403, "NOT_YOURS", "Accept the task before you complete it.");
   refuseHold(t);
@@ -192,14 +203,9 @@ export async function assignTask(q: Queryable, actor: StaffUser, orgId: string, 
   return reread(q, taskId);
 }
 
-export interface Queues { me: TeamMember | null; mine: QueuedTask[]; roleQueue: QueuedTask[]; needsAttention: QueuedTask[] | null }
-
-/**
- * What the signed-in person sees: their own work, open work for their roles and pathways,
- * and, for a coordinator, everything that needs someone to step in.
- */
-export async function readQueues(q: Queryable, actor: StaffUser, orgId: string, now: Date, notAccepted: ReadonlySet<string> = new Set()): Promise<Queues> {
-  requirePermission(actor, "task:work");
+/** Every open task in the organisation, as this person may act on it. The caller decides which of them to show. */
+export async function viewTasks(q: Queryable, actor: StaffUser, orgId: string, now: Date, notAccepted: ReadonlySet<string> = new Set()): Promise<{ me: TeamMember | null; tasks: QueuedTask[] }> {
+  const seesQueue = permissionsOf(actor).includes("task:work");
   const members = await listMembers(q, orgId);
   const byId = new Map(members.map((m) => [m.memberId, m]));
   const me = members.find((m) => m.userId === actor.userId) ?? null;
@@ -213,13 +219,26 @@ export async function readQueues(q: Queryable, actor: StaffUser, orgId: string, 
     if (new Date(t.dueAtUtc) <= now) attention.push("OVERDUE");
     if (ownerUnavailable) attention.push("OWNER_UNAVAILABLE");
     if (notAccepted.has(t.taskId)) attention.push("NOT_ACCEPTED_IN_TIME");
-    return { ...t, ownerName: owner?.name ?? null, ownerUnavailable, attention, canTake: !!me && t.ownerId !== me.memberId && (!owner || !!ownerUnavailable) && !whyNot(me, t, now) };
+    return { ...t, ownerName: owner?.name ?? null, ownerUnavailable, attention, canTake: seesQueue && !!me && t.ownerId !== me.memberId && (!owner || !!ownerUnavailable) && !whyNot(me, t, now) };
   });
+  return { me, tasks };
+}
+
+export interface Queues { me: TeamMember | null; mine: QueuedTask[]; roleQueue: QueuedTask[]; needsAttention: QueuedTask[] | null }
+
+/**
+ * What the signed-in person sees: their own work, open work for their roles and pathways,
+ * and, for a coordinator, everything that needs someone to step in.
+ */
+export async function readQueues(q: Queryable, actor: StaffUser, orgId: string, now: Date, notAccepted: ReadonlySet<string> = new Set()): Promise<Queues> {
+  requirePermission(actor, "task:own");
+  const seesQueue = permissionsOf(actor).includes("task:work");
+  const { me, tasks } = await viewTasks(q, actor, orgId, now, notAccepted);
   const inMyQueue = (t: Task) => !!me?.active && me.roles.includes(t.role) && me.pathways.includes(t.pathway);
   return {
     me,
     mine: me ? tasks.filter((t) => t.ownerId === me.memberId) : [],
-    roleQueue: me ? tasks.filter((t) => t.ownerId !== me.memberId && inMyQueue(t)) : [],
+    roleQueue: me && seesQueue ? tasks.filter((t) => t.ownerId !== me.memberId && inMyQueue(t)) : [],
     needsAttention: permissionsOf(actor).includes("task:coordinate") ? tasks.filter((t) => t.attention.length) : null,
   };
 }

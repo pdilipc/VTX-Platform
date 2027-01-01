@@ -7,7 +7,7 @@ import { Button, Card, Chip, Loading, Note, Title, useGet } from "../ui";
 import { Field, field, inHours, OpenRow, Rows, ukDay, ukTime, useAction, type Listed } from "./shared";
 
 type Act = ReturnType<typeof useAction>;
-interface PlanData { limits: Guardrails; ruleVersion: string; plans: StoredPlan[] }
+export interface PlanData { limits: Guardrails; ruleVersion: string; plans: StoredPlan[]; names: Record<string, string> }
 const CONTACT_ROLES: ContactRole[] = ["VIRTUAL_HUB_NURSE", "VIRTUAL_WARD_MD", "MDT_COORDINATOR"];
 const ICON: Record<AlertingTier, string> = { RED_ALERT: "▲", AMBER_ALERT: "◆", QUALITY_HOLD: "?" };
 
@@ -34,7 +34,7 @@ function ContactList({ tier, value, team, onChange }: { tier: AlertingTier; valu
   );
 }
 
-function PlanForm({ from, limits, team, act, onClose }: { from: StoredPlan | null; limits: Guardrails; team: Listed[]; act: Act; onClose: () => void }) {
+export function PlanForm({ from, limits, team, act, onClose }: { from: StoredPlan | null; limits: Guardrails; team: Listed[]; act: Act; onClose: () => void }) {
   const p = from?.plan;
   const [ids, setIds] = useState({ patientRef: p?.patientId ?? "SYN-", episodeRef: p?.episodeId ?? "" });
   const [custom, setCustom] = useState(p?.hasCustomThresholds ?? false);
@@ -85,13 +85,13 @@ function TryReading({ patientRef, episodeRef }: { patientRef: string; episodeRef
   );
 }
 
-function PlanCard({ s, older, team, canSet, onChange }: { s: StoredPlan; older: StoredPlan[]; team: Listed[]; canSet: boolean; onChange: () => void }) {
+export function PlanCard({ s, name, startOpen = false, older, team, canSet, onChange }: { s: StoredPlan; name?: string | undefined; startOpen?: boolean; older: StoredPlan[]; team: Listed[]; canSet: boolean; onChange: () => void }) {
   const p = s.plan;
   const t = p.customThresholds;
   const who = (c: Contact) => `${TEAM_ROLES[c.role].label}${c.userId ? ` (${team.find((m) => m.userId === c.userId)?.name ?? "named person"})` : ""}, ${c.responseSlaMinutes} min`;
   const overdue = new Date(p.reviewDueUtc) <= new Date();
   return (
-    <OpenRow title={p.patientId} sub={t ? `Own thresholds: SpO2 red ${t.spo2Red}%, respiratory rate amber ${t.rrAmber}` : "Standard thresholds"}
+    <OpenRow startOpen={startOpen} title={name ? `${name} · ${p.patientId}` : p.patientId} sub={t ? `Own thresholds: SpO2 red ${t.spo2Red}%, respiratory rate amber ${t.rrAmber}` : "Standard thresholds"}
       status={<>{overdue && <Chip tone="bad">! Review overdue</Chip>}{t && laterThanStandard(t) && <Chip tone="warn">! Alerts later than standard</Chip>}</>}
       meta={`Review by ${ukDay(p.reviewDueUtc)}`}>
       <p className="text-soft">{p.episodeId} · version {p.version} · set by {p.setBy.name} ({p.setBy.registration}), {ukTime(p.setAtUtc)}</p>
@@ -126,7 +126,7 @@ export function Plans({ me }: { me: Me }) {
       {act.problem}
       {editing && <PlanForm key={editing === "new" ? "new" : editing.planId} from={editing === "new" ? null : editing} limits={data.limits} team={team.data} act={act} onClose={() => setEditing(null)} />}
       <Rows heading="Plans in force" count={active.length} empty="No plans yet. Alerts for patients without a plan use the default contacts and standard thresholds.">
-        {active.map((s) => <PlanCard key={s.planId} s={s} older={data.plans.filter((o) => o.status === "SUPERSEDED" && o.plan.episodeId === s.plan.episodeId)} team={team.data!} canSet={canSet} onChange={() => setEditing(s)} />)}
+        {active.map((s) => <PlanCard key={s.planId} s={s} name={data.names[s.plan.patientId]} older={data.plans.filter((o) => o.status === "SUPERSEDED" && o.plan.episodeId === s.plan.episodeId)} team={team.data!} canSet={canSet} onChange={() => setEditing(s)} />)}
       </Rows>
     </div>
   );

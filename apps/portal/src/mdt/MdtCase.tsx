@@ -5,7 +5,7 @@ import { TEAM_ROLES } from "@vtx/mod-01-mdt/roles";
 import { ASSESSMENT_FIELDS, TRACK_IDS, TRACKS, type Answers, type Track } from "@vtx/mod-01-mdt/tracks";
 import { post, type Me } from "../api";
 import { Button, Card, Loading, Note, useGet } from "../ui";
-import { Field, field, NoteForm, ukDay, ukTime, useAction } from "./shared";
+import { Field, field, NoteForm, patientLink, ukDay, ukTime, useAction } from "./shared";
 
 type Act = ReturnType<typeof useAction>;
 const day = (d: string) => ukDay(`${d}T12:00:00Z`);
@@ -155,7 +155,7 @@ function DecisionPanel({ d, act }: { d: CaseDetail; act: Act }) {
 }
 
 export function MdtCase({ id, me }: { id: string; me: Me }) {
-  const { data: d, error, reload } = useGet<CaseDetail>(`/mdt/cases/${id}`);
+  const { data: d, error, reload } = useGet<CaseDetail & { patientName: string | null }>(`/mdt/cases/${id}`);
   const team = useGet<{ userId: string | null; active: boolean; pathways: string[] }[]>("/mdt/team");
   const act = useAction(reload);
   const [form, setForm] = useState<"urgent" | "withdraw" | null>(null);
@@ -167,9 +167,9 @@ export function MdtCase({ id, me }: { id: string; me: Me }) {
   return (
     <div className="space-y-5">
       <div>{back}
-        <h1 className="text-2xl font-semibold text-plum-900">{d.case.patientRef}</h1>
+        <h1 className="text-2xl font-semibold text-plum-900">{d.patientName ?? d.case.patientRef}</h1>
         <p className="mt-1">{d.case.question}</p>
-        <p className="mt-1 text-sm text-soft">{d.case.episodeRef} · added by {d.case.addedBy.name}, {ukTime(d.case.addedAtUtc)} · {listed ? `on the list of ${ukTime(d.case.listedLockUtc!)}` : d.readiness.ready ? "complete, waiting for the next lock" : "on hold until the missing results are in"}</p>
+        <p className="mt-1 text-sm text-soft"><a className="text-plum-600 underline underline-offset-2" href={patientLink(d.case.patientRef)}>Patient page</a> · {d.case.patientRef} · {d.case.episodeRef} · added by {d.case.addedBy.name}, {ukTime(d.case.addedAtUtc)} · {listed ? `on the list of ${ukTime(d.case.listedLockUtc!)}` : d.readiness.ready ? "complete, waiting for the next lock" : "on hold until the missing results are in"}</p>
       </div>
       {act.problem}
       {d.urgentReviewOpen ? <Note tone="warn">An urgent review is open with a sleep physician.</Note> : d.urgentPrompt && !d.decision && <Note tone="bad">▲ {d.urgentPrompt} Ask for an urgent review if nobody has seen this patient.</Note>}

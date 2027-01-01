@@ -4,21 +4,24 @@ import { GovernanceError } from "./errors.js";
 export type StaffRole =
   | "PATHWAY_AUTHOR" | "SPECIALTY_AUTHOR" | "CSO_APPROVER"
   | "VIRTUAL_WARD_OPERATOR" | "MDT_CLINICIAN" | "MDT_COORDINATOR"
-  | "VISITING_HCA" | "PLATFORM_ADMIN";
+  | "VISITING_HCA" | "VISITING_NURSE" | "PLATFORM_ADMIN";
 
 export type Permission =
   | "rule:read" | "rule:author" | "rule:submit" | "rule:review" | "rule:sign"
   | "audit:read" | "key:enrol" | "key:issue-code"
-  | "directory:read" | "directory:manage" | "task:work" | "task:coordinate";
+  | "directory:read" | "directory:manage" | "task:own" | "task:work" | "task:coordinate";
 
+/** task:own: see and finish work given to you. task:work: also the role queues, the MDT and new tasks. */
 const GRANTS: Record<StaffRole, readonly Permission[]> = {
   PATHWAY_AUTHOR: ["rule:read", "rule:author", "rule:submit"],
   SPECIALTY_AUTHOR: ["rule:read", "rule:author", "rule:submit"],
   CSO_APPROVER: ["rule:read", "rule:review", "rule:sign", "audit:read", "key:enrol"],
-  VIRTUAL_WARD_OPERATOR: ["rule:read", "directory:read", "task:work"],
-  MDT_CLINICIAN: ["rule:read", "directory:read", "task:work"],
-  MDT_COORDINATOR: ["directory:read", "directory:manage", "task:work", "task:coordinate"],
-  VISITING_HCA: [], // VTX HCA app only, never the web portal (HAZ-VTX-009)
+  VIRTUAL_WARD_OPERATOR: ["rule:read", "directory:read", "task:own", "task:work"],
+  MDT_CLINICIAN: ["rule:read", "directory:read", "task:own", "task:work"],
+  MDT_COORDINATOR: ["directory:read", "directory:manage", "task:own", "task:work", "task:coordinate"],
+  // Their own visits and nothing else. Readings are recorded in the VTX HCA app, which scans the barcode (ADR 0013).
+  VISITING_HCA: ["task:own"],
+  VISITING_NURSE: ["task:own"],
   PLATFORM_ADMIN: ["audit:read", "key:issue-code"], // cannot author, review or sign
 };
 

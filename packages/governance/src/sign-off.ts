@@ -106,7 +106,7 @@ function signingChecks(u: StaffUser, v: RuleVersion, live: RuleVersion | null, h
   attempt(() => { if (!matchesItsHashes(v)) throw new GovernanceError(500, "GRAPH_HASH_MISMATCH", "What is stored does not match its hash."); });
   attempt(() => { const p = evidenceProblem(v); if (p) throw new GovernanceError(422, "EVIDENCE_INCOMPLETE", p); });
   attempt(() => {
-    if (!h) throw new GovernanceError(422, "HAZARD_REQUIRED", "Link a hazard first.");
+    if (!h) throw new GovernanceError(422, "HAZARD_REQUIRED", "The CSO must first choose the danger this pathway controls.");
     if (h.residual.band === "UNACCEPTABLE") throw new GovernanceError(422, "RISK_UNACCEPTABLE", `${h.id} has an unacceptable residual risk.`);
   });
   attempt(() => {
@@ -166,6 +166,7 @@ export class SignOffService {
       if (problem) throw problem;
       const hazard = "hazard" in choice ? await addHazard(q, u, v.ownerOrg, choice.hazard) : await findHazard(q, choice.hazardLogId);
       if (!hazard) throw new GovernanceError(422, "UNKNOWN_HAZARD", "That hazard is not in the register.");
+      if (hazard.software) throw new GovernanceError(422, "SOFTWARE_HAZARD", "That danger is in the software itself, so a pathway cannot control it. Choose a danger to the patient.");
       await q.query("UPDATE rule_versions SET hazard_log_id = $3 WHERE rule_id = $1 AND semantic_version = $2", [ruleId, version, hazard.id]);
       await appendAudit(q, { type: "HAZARD_LINKED", orgId: v.ownerOrg, actor: u, subject: { ruleId, semanticVersion: version }, detail: { hazardLogId: hazard.id, before: v.hazardLogId } });
       return hazard;

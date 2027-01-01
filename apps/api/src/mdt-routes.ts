@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { GovernanceError, permissionsOf, requirePermission, type Db, type Queryable, type StaffUser } from "@vtx/governance";
 import {
   acceptTask, addMember, advanceAlerts, guardrails, listPlans, readBoard, setPlan, assignTask, cancelTask, completeTask, createTask, handBack, listMembers, lockQueues, PATHWAY_IDS, recordCheck,
-  REGULATORS, registrationState, routeWaiting, setDuty, TEAM_ROLE_IDS, updateMember, TIER_IDS, addCase, askUrgentReview, decide, readCase, recordAssessment, refreshAdvice, TRACK_IDS, type Answers, type DecisionInput, type Recommender, CHECK_CODES, QUALITY_IDS, readMdtList, recordResult, withdrawCase, type CaseInput, type ResultInput, type MemberInput, type PlanInput, type TaskInput,
+  REGULATORS, registrationState, routeWaiting, setDuty, TEAM_ROLE_IDS, updateMember, TIER_IDS, addCase, askUrgentReview, decide, readCase, recordAssessment, refreshAdvice, TRACK_IDS, type Answers, type DecisionInput, type Recommender, listPatients, patientNames, readPatient, savePatient, SEXES, CARD_TEXT, type PatientCard, CHECK_CODES, QUALITY_IDS, readMdtList, recordResult, withdrawCase, type CaseInput, type ResultInput, type MemberInput, type PlanInput, type TaskInput,
 } from "@vtx/mod-01-mdt";
 import type { EhrAdapter } from "@vtx/contracts";
 import type { Session } from "./auth.js";
@@ -51,7 +51,7 @@ export function registerMdtRoutes(app: FastifyInstance, d: { db: Db; staff: Staf
   app.get(`${base}/sign-ins`, async (req) => {
     const { user, orgId } = who(req);
     requirePermission(user, "directory:manage");
-    return d.staff.filter((s) => s.orgIds.includes(orgId) && permissionsOf(s).includes("task:work")).map((s) => ({ userId: s.userId, name: s.name, registration: s.registration }));
+    return d.staff.filter((s) => s.orgIds.includes(orgId) && permissionsOf(s).includes("task:own")).map((s) => ({ userId: s.userId, name: s.name, registration: s.registration }));
   });
   app.post<{ Body: MemberInput }>(`${base}/team`, body(member), async (req) => {
     const { user, orgId } = who(req);
@@ -74,7 +74,8 @@ export function registerMdtRoutes(app: FastifyInstance, d: { db: Db; staff: Staf
 
   app.get(`${base}/queues`, async (req) => {
     const { user, orgId } = who(req);
-    return readBoard(d.db, user, orgId, d.now());
+    const b = await readBoard(d.db, user, orgId, d.now());
+    return { ...b, names: await patientNames(d.db, orgId, [...b.mine, ...b.roleQueue, ...(b.needsAttention ?? [])].map((t) => t.patientRef)) };
   });
   app.post<{ Body: TaskInput }>(`${base}/tasks`, body({
     patientRef: text(60), episodeRef: text(60), title: text(300), role: oneOf(TEAM_ROLE_IDS), pathway: oneOf(PATHWAY_IDS), priority: oneOf(["URGENT", "ROUTINE"]), dueAt: instant,
@@ -103,7 +104,7 @@ export function registerMdtRoutes(app: FastifyInstance, d: { db: Db; staff: Staf
 
   app.get(`${base}/plans`, async (req) => {
     const { user, orgId } = who(req);
-    return { ...(await guardrails(d.db)), plans: await listPlans(d.db, user, orgId) };
+    return { ...(await guardrails(d.db)), plans: await listPlans(d.db, user, orgId), names: await patientNames(d.db, orgId) };
   });
   const contact = { type: "object", additionalProperties: false, required: ["role", "responseSlaMinutes"], properties: { role: oneOf(["VIRTUAL_HUB_NURSE", "VIRTUAL_WARD_MD", "MDT_COORDINATOR"]), userId: text(100), responseSlaMinutes: { type: "integer" } } };
   app.post<{ Body: PlanInput }>(`${base}/plans`, body({
@@ -116,15 +117,41 @@ export function registerMdtRoutes(app: FastifyInstance, d: { db: Db; staff: Staf
     return setPlan(d.db, d.ehr, user, orgId, req.body, d.now());
   });
 
+  const card = {
+    name: text(200), bornOn: { type: "string", format: "date" }, sex: oneOf(SEXES), nhsNumber: text(20), allergies: text(500), respect: text(500),
+    pathways: { type: "array", minItems: 1, maxItems: PATHWAY_IDS.length, items: { type: "object", additionalProperties: false, required: ["pathway", "condition"], properties: { pathway: oneOf(PATHWAY_IDS), condition: text(200) } } },
+    careTeam: { type: "array", maxItems: 8, items: text(100) }, ...Object.fromEntries(CARD_TEXT.map((k) => [k, text(300)])),
+    consentMonitoring: { type: ["boolean", "null"] }, consentGpSharing: { type: ["boolean", "null"] },
+  };
+  app.get(`${base}/patients`, async (req) => {
+    const { user, orgId } = who(req);
+    await refreshAdvice(d.db, d.recommender, user, orgId);
+    return listPatients(d.db, user, orgId, d.now());
+  });
+  app.get<Id>(`${base}/patients/:id`, async (req) => {
+    const { user, orgId } = who(req);
+    // So that an urgent recommendation shows here even if nobody has opened the list today.
+    if (permissionsOf(user).includes("task:work")) await refreshAdvice(d.db, d.recommender, user, orgId);
+    return readPatient(d.db, user, orgId, req.params.id, d.now());
+  });
+  app.post<{ Body: { patientRef: string | null; basedOnVersion: number; card: PatientCard } }>(`${base}/patients`, body({
+    patientRef: { type: ["string", "null"], maxLength: 60 }, basedOnVersion: { type: "integer", minimum: 0 },
+    card: { type: "object", additionalProperties: false, required: Object.keys(card), properties: card },
+  }), async (req) => {
+    const { user, orgId } = who(req);
+    return savePatient(d.db, user, orgId, req.body, d.now());
+  });
+
   app.get(`${base}/list`, async (req) => {
     const { user, orgId } = who(req);
     await refreshAdvice(d.db, d.recommender, user, orgId);
-    return readMdtList(d.db, user, orgId, d.now());
+    return { ...(await readMdtList(d.db, user, orgId, d.now())), names: await patientNames(d.db, orgId) };
   });
   app.get<Id>(`${base}/cases/:id`, async (req) => {
     const { user, orgId } = who(req);
     await refreshAdvice(d.db, d.recommender, user, orgId);
-    return readCase(d.db, user, orgId, req.params.id, d.now());
+    const c = await readCase(d.db, user, orgId, req.params.id, d.now());
+    return { ...c, patientName: (await patientNames(d.db, orgId, [c.case.patientRef]))[c.case.patientRef] ?? null };
   });
   app.post<Id & { Body: { answers: Answers } }>(`${base}/cases/:id/assessment`, body({
     answers: { type: "object", maxProperties: 40 }, // each answer is checked against the rule's own fields

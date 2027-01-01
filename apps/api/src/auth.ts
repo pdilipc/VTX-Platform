@@ -29,6 +29,17 @@ export const DEV_STAFF: StaffUser[] = [
   { userId: "u-phleb", name: "Demo Phlebotomist", registration: "DEMO-0008", jobTitle: "Phlebotomist", orgIds: ["verada-clinics-ltd"], roles: ["MDT_CLINICIAN"] },
   { userId: "u-admin", name: "Demo Platform Admin", registration: "DEMO-0003", jobTitle: "Platform Admin", orgIds: ["verada-health-ltd"], roles: ["PLATFORM_ADMIN"] },
   { userId: "u-hca", name: "Demo Visiting HCA", registration: "DEMO-0004", jobTitle: "Visiting HCA", orgIds: ["verada-clinics-ltd"], roles: ["VISITING_HCA"] },
+  // The people in the V3.1 MDT prototype whose screens exist. apps/portal/src/signin/roles.ts describes every role.
+  { userId: "u-okafor", name: "S. Okafor RN", registration: "NMC-00A0003Z", jobTitle: "Virtual Nurse", orgIds: ["verada-clinics-ltd"], roles: ["VIRTUAL_WARD_OPERATOR"] },
+  { userId: "u-rao", name: "Dr K. Rao", registration: "GMC-0000005", jobTitle: "Verada GP", orgIds: ["verada-clinics-ltd"], roles: ["MDT_CLINICIAN"] },
+  { userId: "u-shah", name: "R. Shah", registration: "GPhC-0000002", jobTitle: "Clinical Pharmacist", orgIds: ["verada-clinics-ltd"], roles: ["MDT_CLINICIAN"] },
+  { userId: "u-mensah", name: "Dr A. Mensah", registration: "HCPC-PYL000002", jobTitle: "Mental Health Practitioner", orgIds: ["verada-clinics-ltd"], roles: ["MDT_CLINICIAN"] },
+  { userId: "u-hussain", name: "Dr F. Hussain", registration: "GMC-0000006", jobTitle: "Respiratory Lead", orgIds: ["verada-clinics-ltd"], roles: ["MDT_CLINICIAN"] },
+  { userId: "u-hughes", name: "L. Hughes RN", registration: "NMC-00A0004Z", jobTitle: "Respiratory Nurse", orgIds: ["verada-clinics-ltd"], roles: ["MDT_CLINICIAN"] },
+  { userId: "u-grant", name: "L. Grant", registration: "NMC-00A0005Z", jobTitle: "Clinical Safety Officer", orgIds: ["verada-health-ltd"], roles: ["CSO_APPROVER"] },
+  { userId: "u-hale", name: "K. Hale", registration: "DEMO-0009", jobTitle: "System Administrator", orgIds: ["verada-health-ltd"], roles: ["PLATFORM_ADMIN"] },
+  { userId: "u-reid", name: "A. Reid RN", registration: "NMC-00A0006Z", jobTitle: "Community Nurse", orgIds: ["verada-clinics-ltd"], roles: ["VISITING_NURSE"] },
+  { userId: "u-brown", name: "T. Brown", registration: "DEMO-0010", jobTitle: "Healthcare Assistant", orgIds: ["verada-clinics-ltd"], roles: ["VISITING_HCA"] },
 ];
 
 export async function registerAuth(app: FastifyInstance, opts: { db: Db; staff: StaffUser[]; devSignIn: boolean; secureCookie: boolean }) {
@@ -50,8 +61,7 @@ export async function registerAuth(app: FastifyInstance, opts: { db: Db; staff: 
     }, async (req, reply) => {
       const user = opts.staff.find((u) => u.userId === req.body.userId);
       if (!user) throw new GovernanceError(401, "UNKNOWN_USER", "Unknown staff member.");
-      // HAZ-VTX-009: visiting HCAs use the HCA app, not this portal.
-      if (!permissionsOf(user).length) throw new GovernanceError(403, "WRONG_CHANNEL", "Visiting HCAs use the VTX HCA app, not the staff portal.");
+      if (!permissionsOf(user).length) throw new GovernanceError(403, "NO_ACCESS", "This account has no access to the staff portal.");
       const now = Date.now();
       for (const [id, s] of sessions) if (s.expiresAt < now) sessions.delete(id);
       const session: Session = { id: randomBytes(32).toString("base64url"), user, expiresAt: now + HOURS * 3_600_000 };

@@ -96,9 +96,10 @@ describe("released rules", () => {
 });
 
 describe("sign-in and roles", () => {
-  it("needs a session, and keeps visiting HCAs out of the portal (HAZ-VTX-009)", async () => {
+  it("needs a session, and keeps visiting HCAs out of governance", async () => {
     expect((await app.inject("/api/v1/governance/reviews")).statusCode).toBe(401);
-    expect((await as("u-hca")).status).toBe(403);
+    const hca = await as("u-hca");
+    for (const path of ["reviews", "audit", "hazards"]) expect((await hca.get(`/api/v1/governance/${path}`)).status, path).toBe(403);
   });
   it("has no password-free sign-in unless it is switched on", async () => {
     const bare = await buildApp({ releasedRulesDir: rules("released"), db, publisher: new GitReleasePublisher({ dir: repo }), rp });
@@ -305,6 +306,7 @@ describe("a pathway a clinician wrote", () => {
     expect((await cso.post(`${reviewUrl("1.0.0")}/sign-off/begin`, { attestation: ATTEST })).body.error).toBe("HAZARD_REQUIRED");
     expect((await author.post(`${reviewUrl("1.0.0")}/hazard`, { hazardLogId: "HAZ-VTX-003" })).status).toBe(403);
     expect((await cso.post(`${reviewUrl("1.0.0")}/hazard`, { hazardLogId: "HAZ-VTX-999" })).body.error).toBe("UNKNOWN_HAZARD");
+    expect((await cso.post(`${reviewUrl("1.0.0")}/hazard`, { hazardLogId: "HAZ-VTX-007" })).body.error).toBe("SOFTWARE_HAZARD");
     const fluid = { situation: "Fluid builds up at home and nobody notices until an emergency admission.", controls: "Daily weight and oxygen checks with a same-day call.", initial: { severity: 4, likelihood: 3 }, residual: { severity: 4, likelihood: 1 } };
     const add = (more: object) => cso.post(`${reviewUrl("1.0.0")}/hazard`, { hazard: { ...fluid, ...more } });
     expect((await add({ residual: { severity: 5, likelihood: 5 } })).body.error).toBe("HAZARD_NOT_COMPLETE");
@@ -318,6 +320,7 @@ describe("a pathway a clinician wrote", () => {
     const envelope = file<VtxRuleEnvelope>("rules/released/example-heart-failure-v1.0.0.vtx.json");
     const evidence = file<SignOffEvidence>("rules/sign-offs/example-heart-failure-v1.0.0.sign-off.json");
     await verifySignOffEvidence(envelope, evidence);
+    expect((await cso.get("/api/v1/runtime/production")).body.rules.find((x: { ruleId: string }) => x.ruleId === ID)).toMatchObject({ name: opened.content.name, live: { hazardLogId: "HAZ-VTX-012" } });
     expect(evidence.payload).toMatchObject({ hazardLogId: "HAZ-VTX-012", hazard: { situation: fluid.situation } });
     await expect(db.query("UPDATE rule_versions SET hazard_log_id = 'HAZ-VTX-001' WHERE rule_id = $1 AND semantic_version = '1.0.0'", [ID])).rejects.toThrow(/hazard cannot change/);
     expect((await cso.post(`${reviewUrl("1.0.0")}/hazard`, { hazardLogId: "HAZ-VTX-001" })).body.error).toBe("NOT_AWAITING_REVIEW");

@@ -60,6 +60,93 @@ async function add(c: Browser, input: object, duty = true, confirmed: string[] =
 const work = (over: object = {}) => ({ patientRef: "SYN-1", episodeRef: "EP-1", title: "Review sleep study", role: "SLEEP_PHYSICIAN", pathway: "sleep", priority: "ROUTINE", dueAt: at(24), ...over });
 const audit = async () => (await db.query<{ e: { type: string; detail: Record<string, unknown> } }>("SELECT entry AS e FROM audit_log ORDER BY seq")).map((r) => r.e);
 
+describe("visiting staff", () => {
+  it("lets a healthcare assistant work their own visits and refuses everything else", async () => {
+    const c = await as("u-coord");
+    const hca = (await c.post("/team", { name: "Demo Visiting HCA", roles: ["HEALTHCARE_ASSISTANT"], pathways: ["virtual-ward"], userId: "u-hca", registration: null })).body.memberId as string;
+    const h = await as("u-hca");
+    const visit = { role: "HEALTHCARE_ASSISTANT", pathway: "virtual-ward" };
+    // Nobody is on duty yet, so this visit has no owner. Going on duty brings it to them.
+    const mine = (await c.post("/tasks", work(visit))).body.taskId as string;
+    expect((await h.get("/queues")).body).toMatchObject({ mine: [], roleQueue: [], needsAttention: null });
+    expect((await h.post(`/tasks/${mine}/accept`, {})).body.error).toBe("PERMISSION_DENIED");
+    expect((await h.post(`/team/${hca}/duty`, { until: at(8) })).status).toBe(200);
+    const other = (await c.post("/tasks", work())).body.taskId as string;
+    expect((await h.get("/queues")).body.mine.map((t: { taskId: string }) => t.taskId)).toEqual([mine]);
+    expect((await h.post(`/tasks/${mine}/accept`, {})).body.status).toBe("ACCEPTED");
+    expect((await h.post(`/tasks/${mine}/complete`, { note: "Cuff fitted." })).body.status).toBe("DONE");
+    for (const path of ["/team", "/plans", "/list", "/cases/none", "/sign-ins"]) expect((await h.get(path)).status, path).toBe(403);
+    expect((await h.post(`/tasks/${other}/accept`, {})).status).toBe(403);
+    expect((await h.post("/tasks", work())).status).toBe(403);
+    expect((await h.post("/cases", { patientRef: "SYN-1", episodeRef: "EP-1", question: "x" })).status).toBe(403);
+    expect((await h.post("/cases/none/results", { code: "ahi", value: 5, quality: "USABLE", takenOn: "2027-01-04", correction: false })).status).toBe(403);
+  });
+});
+
+describe("patient list and page", () => {
+  const card = (over: object = {}) => ({
+    name: "Made Up", bornOn: "1974-06-21", sex: "Male", nhsNumber: "999 412 7780", allergies: "Penicillin", respect: "", pathways: [{ pathway: "sleep", condition: "Sleep apnoea" }],
+    careTeam: [], gp: "", nextOfKin: "", phone: "", address: "1 Test Road", communication: "", access: "", consentMonitoring: null, consentGpSharing: true, ...over,
+  });
+  const NHS = "9994127780";
+  it("adds a patient, refuses bad or real-looking details, and keeps every version", async () => {
+    const c = await as("u-coord");
+    const save = (over: object = {}, patientRef: string | null = null, basedOnVersion = 0) => c.post("/patients", { patientRef, basedOnVersion, card: card(over) });
+    for (const over of [{ name: " " }, { allergies: "" }, { nhsNumber: "9994127781" }, { nhsNumber: "9434765919" }, { bornOn: "2030-01-01" }, { pathways: [{ pathway: "sleep", condition: "" }] }]) {
+      expect((await save(over)).body.error, JSON.stringify(over)).toBe("CARD_INVALID");
+    }
+    const one = await save();
+    expect(one.body, JSON.stringify(one.body)).toMatchObject({ version: 1, card: { nhsNumber: NHS, consentMonitoring: null } });
+    const ref = one.body.patientRef as string;
+    expect((await save({ name: "Somebody Else" })).body.error).toBe("ALREADY_LISTED");
+    expect((await save({ allergies: "None known" }, ref, 0)).body.error).toBe("CHANGED_SINCE_OPENED");
+    expect((await save({ allergies: "None known" }, ref, 1)).body.version).toBe(2);
+    expect((await save({ careTeam: ["nobody"] }, ref, 2)).body.error).toBe("UNKNOWN_MEMBER");
+    expect((await save({}, "SYN-NOT-THERE", 0)).status).toBe(404);
+    await expect(db.query("DELETE FROM mdt_patients")).rejects.toThrow(/kept/);
+    // The log names what changed and never holds the values.
+    const changed = (await audit()).find((e) => e.type === "PATIENT_CHANGED")!;
+    expect(changed.detail).toEqual({ version: 2, changed: ["allergies"] });
+    expect(JSON.stringify((await audit()).filter((e) => e.type.startsWith("PATIENT_")))).not.toMatch(/Penicillin|Made Up|9994127780/);
+  });
+  it("puts urgent patients first, hides nobody, and never lets a new patient take over old records", async () => {
+    const c = await as("u-coord");
+    const urgent = (await c.post("/tasks", work({ patientRef: "SYN-1001", priority: "URGENT" }))).body;
+    const calm = (await c.post("/patients", { patientRef: null, basedOnVersion: 0, card: card() })).body.patientRef as string;
+    expect(calm).toBe("SYN-1002");
+    const list = (await c.get("/patients")).body as { patientRef: string; level: string; card: object | null }[];
+    expect(list.map((p) => [p.patientRef, p.level, !!p.card])).toEqual([["SYN-1001", "URGENT", false], [calm, "NONE", true]]);
+    expect((await c.get("/patients/SYN-1001")).body).toMatchObject({ card: null, level: "URGENT", tasks: [{ taskId: urgent.taskId }] });
+    expect((await c.get("/patients/SYN-9999")).status).toBe(404);
+  });
+  it("records who opened a page once an hour, and keeps other organisations out", async () => {
+    const c = await as("u-coord");
+    const ref = (await c.post("/patients", { patientRef: null, basedOnVersion: 0, card: card() })).body.patientRef as string;
+    await c.get(`/patients/${ref}`); await c.get(`/patients/${ref}`);
+    expect((await audit()).filter((e) => e.type === "PATIENT_VIEWED").length).toBe(1);
+    expect((await c.get(`/patients/${ref}`)).body.activity.map((e: { type: string }) => e.type)).toEqual(["PATIENT_VIEWED", "PATIENT_ADDED"]);
+    const other = await as("u-other");
+    expect((await other.get("/patients")).body).toEqual([]);
+    expect((await other.get(`/patients/${ref}`)).status).toBe(404);
+  });
+  it("shows visiting staff a patient only while they have a visit, and only what the visit needs", async () => {
+    const c = await as("u-coord");
+    const ref = (await c.post("/patients", { patientRef: null, basedOnVersion: 0, card: card() })).body.patientRef as string;
+    const hca = (await c.post("/team", { name: "Demo Visiting HCA", roles: ["HEALTHCARE_ASSISTANT"], pathways: ["virtual-ward"], userId: "u-hca", registration: null })).body.memberId as string;
+    const h = await as("u-hca");
+    await h.post(`/team/${hca}/duty`, { until: at(8) });
+    expect((await h.get("/patients")).status).toBe(403);
+    expect((await h.get(`/patients/${ref}`)).body.error).toBe("NOT_YOUR_VISIT");
+    await c.post("/tasks", work({ patientRef: ref }));
+    const visit = (await c.post("/tasks", work({ patientRef: ref, role: "HEALTHCARE_ASSISTANT", pathway: "virtual-ward" }))).body.taskId as string;
+    const { body } = await h.get(`/patients/${ref}`);
+    expect(body).toMatchObject({ limited: true, card: { address: "1 Test Road", allergies: "Penicillin" }, cases: [], plans: [], alerts: [], activity: [], done: [] });
+    expect(body.tasks.map((t: { taskId: string }) => t.taskId)).toEqual([visit]);
+    await h.post(`/tasks/${visit}/accept`, {}); await h.post(`/tasks/${visit}/complete`, { note: "Done." });
+    expect((await h.get(`/patients/${ref}`)).status).toBe(403);
+  });
+});
+
 describe("team directory (MDT-FR-01)", () => {
   it("adds a member, normalises the number and refuses the wrong register, duplicates and mismatched sign-ins", async () => {
     const c = await as("u-coord");
@@ -68,7 +155,7 @@ describe("team directory (MDT-FR-01)", () => {
     expect((await c.post("/team", doctor("a"))).body.error).toBe("ALREADY_IN_DIRECTORY");
     expect((await c.post("/team", { ...doctor("b"), registration: { regulator: "NMC", number: "00A0001Z" } })).body.error).toBe("REGISTRATION_INVALID");
     expect((await c.post("/team", { ...doctor("b"), registration: { regulator: "GMC", number: "0000009" } })).body.error).toBe("REGISTRATION_MISMATCH");
-    expect((await c.post("/team", { ...doctor("b"), userId: "u-hca" })).body.error).toBe("WRONG_CHANNEL");
+    expect((await c.post("/team", { ...doctor("b"), userId: "u-hca" })).body.error).toBe("VISITING_ONLY");
     expect((await c.post("/team", { ...doctor("b"), roles: ["WIZARD"] })).status).toBe(400);
   });
   it("lets only a coordinator manage it, and nobody change or check their own entry", async () => {
@@ -356,7 +443,7 @@ describe("alert routing", () => {
   });
   it("is made-up patients only, and absent without development sign-in", async () => {
     const { nurse } = await wardTeam();
-    expect((await nurse.post("/demo/readings", reading(85, 16, { patientRef: "9994127783" }))).body.error).toBe("SYNTHETIC_ONLY");
+    expect((await nurse.post("/demo/readings", reading(85, 16, { patientRef: "9994127780" }))).body.error).toBe("SYNTHETIC_ONLY");
     const bare = await buildApp({ releasedRulesDir: rulesDir("released"), draftRulesDir: rulesDir("drafts"), db, publisher: {} as ReleasePublisher, rp: { rpId: "localhost", origin: "http://localhost:5173" } });
     expect((await bare.inject({ method: "POST", url: `${M}/demo/readings`, payload: reading(85) })).statusCode).toBe(404);
     await bare.close();

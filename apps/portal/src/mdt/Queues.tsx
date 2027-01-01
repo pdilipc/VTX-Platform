@@ -5,9 +5,9 @@ import { HOLD_ROLES } from "@vtx/mod-01-mdt/readiness";
 import { PATHWAYS, TEAM_ROLES, type PathwayKey, type TeamRole } from "@vtx/mod-01-mdt/roles";
 import { post, type Me } from "../api";
 import { Button, Card, Chip, Loading, Note, Title, useGet } from "../ui";
-import { Field, field, inHours, NoteForm, OpenRow, Rows, ukTime, UNAVAILABLE, useAction, type Listed } from "./shared";
+import { Field, field, inHours, named, NoteForm, OpenRow, patientLink, Rows, ukTime, UNAVAILABLE, useAction, type Listed } from "./shared";
 
-type QueueData = BaseQueues & { alerts: Alert[] };
+export type QueueData = BaseQueues & { alerts: Alert[]; names: Record<string, string> };
 type Act = ReturnType<typeof useAction>;
 type Form = "complete" | "hand-back" | "cancel" | "assign" | null;
 
@@ -29,9 +29,10 @@ function AlertDetail({ a }: { a: Alert }) {
   );
 }
 
-function TaskRow({ t, alert, mine, coordinator, team, act }: { t: QueuedTask; alert: Alert | undefined; mine: boolean; coordinator: boolean; team: Listed[]; act: Act }) {
+export function TaskRow({ t, names, alert, mine, coordinator, team, act }: { t: QueuedTask; names: Record<string, string>; alert: Alert | undefined; mine: boolean; coordinator: boolean; team: Listed[]; act: Act }) {
   const [form, setForm] = useState<Form>(null);
   const [to, setTo] = useState("");
+  const onPatientPage = window.location.hash === patientLink(t.patientRef);
   const url = `/mdt/tasks/${t.taskId}`;
   const send = (path: string, body: object = {}) => act.run(() => post(`${url}/${path}`, body)).then((ok) => { if (ok) setForm(null); });
   const able = team.filter((m) => m.onDuty && m.userId && m.memberId !== t.ownerId && m.roles.includes(t.role) && m.pathways.includes(t.pathway) && ["CLEAR", "NOT_NEEDED"].includes(m.registrationState));
@@ -40,7 +41,7 @@ function TaskRow({ t, alert, mine, coordinator, team, act }: { t: QueuedTask; al
   const accept = mine && t.status === "OFFERED" ? "Accept" : t.canTake ? "Take" : null;
   const owner = !t.ownerName ? "No owner" : t.status === "ACCEPTED" ? (mine ? "Accepted by you" : `With ${t.ownerName}`) : `Offered to ${mine ? "you" : t.ownerName}`;
   return (
-    <OpenRow title={t.title} sub={`${t.patientRef} · ${TEAM_ROLES[t.role].label}`} startOpen={mine && !!alert}
+    <OpenRow title={t.title} sub={onPatientPage ? TEAM_ROLES[t.role].label : `${named(names, t.patientRef)} · ${TEAM_ROLES[t.role].label}`} startOpen={mine && !!alert}
       status={<>
         {t.priority === "URGENT" && <Chip tone="bad">▲ Urgent</Chip>}
         {t.attention.includes("OVERDUE") && <Chip tone="bad">! Overdue</Chip>}
@@ -51,6 +52,7 @@ function TaskRow({ t, alert, mine, coordinator, team, act }: { t: QueuedTask; al
       meta={<><span className="block">Due {ukTime(t.dueAtUtc)}</span><span className="block text-soft">{owner}</span></>}
       action={accept && <Button kind="primary" disabled={act.busy} onClick={() => void send("accept")}>{accept}</Button>}>
       <p className="text-soft">{t.episodeRef} · {PATHWAYS[t.pathway]} · {t.routingReason}</p>
+      {names[t.patientRef] && !onPatientPage && <p><a className="text-plum-600 underline underline-offset-2" href={patientLink(t.patientRef)}>Open {names[t.patientRef]}'s page</a></p>}
       {t.notes.map((n) => <p key={n.atUtc}>{n.kind === "MOVED" ? "Moved" : "Handed back"} by {n.by}: {n.text}</p>)}
       {alert && <AlertDetail a={alert} />}
       {t.caseId && <p><a className="text-plum-600 underline underline-offset-2" href={`#/mdt/${t.caseId}`}>{hold ? "Record the results on the case" : "Open the case"}</a>{hold && ". This task then closes by itself."}</p>}
@@ -72,9 +74,23 @@ function TaskRow({ t, alert, mine, coordinator, team, act }: { t: QueuedTask; al
   );
 }
 
-const List = ({ heading, sub, items, empty, ...row }: { heading: string; sub?: string; items: QueuedTask[]; empty: string; me: string | undefined; coordinator: boolean; team: Listed[]; act: Act; alerts: Alert[] }) => (
+/** On or off duty decides whether new work is offered, so every work page starts with it. */
+export function Duty({ me, act }: { me: QueueData["me"]; act: Act }) {
+  if (!me) return <Note tone="warn">You are not in the team directory, so no work can be offered to you. Ask the MDT coordinator to add you.</Note>;
+  const onDuty = me.onDutyUntilUtc && new Date(me.onDutyUntilUtc) > new Date() ? me.onDutyUntilUtc : null;
+  const duty = (until: string | null) => void act.run(() => post(`/mdt/team/${me.memberId}/duty`, { until }));
+  return (
+    <Card className="flex flex-wrap items-center gap-3">
+      <p className="mr-auto text-sm">{onDuty ? <>You are <b>on duty</b> until {ukTime(onDuty)}.</> : <>You are <b>off duty</b>. New work will not be offered to you.</>}</p>
+      {onDuty ? <Button disabled={act.busy} onClick={() => duty(null)}>Go off duty</Button>
+        : [8, 12].map((h) => <Button key={h} kind="primary" disabled={act.busy} onClick={() => duty(inHours(h))}>On duty for {h} hours</Button>)}
+    </Card>
+  );
+}
+
+const List = ({ heading, sub, items, empty, ...row }: { heading: string; sub?: string; items: QueuedTask[]; empty: string; me: string | undefined; coordinator: boolean; team: Listed[]; act: Act; alerts: Alert[]; names: Record<string, string> }) => (
   <Rows heading={heading} count={items.length} empty={empty} {...(sub ? { sub } : {})}>
-    {items.map((t) => <TaskRow key={t.taskId} t={t} alert={row.alerts.find((a) => a.taskId === t.taskId)} mine={!!row.me && t.ownerId === row.me} coordinator={row.coordinator} team={row.team} act={row.act} />)}
+    {items.map((t) => <TaskRow key={t.taskId} t={t} names={row.names} alert={row.alerts.find((a) => a.taskId === t.taskId)} mine={!!row.me && t.ownerId === row.me} coordinator={row.coordinator} team={row.team} act={row.act} />)}
   </Rows>
 );
 
@@ -106,9 +122,7 @@ export function Queues({ me }: { me: Me }) {
   // New work and expired duty show up without a refresh.
   useEffect(() => { const id = setInterval(() => void reload(), 30_000); return () => clearInterval(id); }, [reload]);
   if (!data) return <Loading error={error} />;
-  const onDuty = data.me?.onDutyUntilUtc && new Date(data.me.onDutyUntilUtc) > new Date() ? data.me.onDutyUntilUtc : null;
-  const duty = (until: string | null) => void act.run(() => post(`/mdt/team/${data.me!.memberId}/duty`, { until }));
-  const row = { me: data.me?.memberId, coordinator: me.permissions.includes("task:coordinate"), team: team.data ?? [], act, alerts: data.alerts };
+  const row = { me: data.me?.memberId, coordinator: me.permissions.includes("task:coordinate"), team: team.data ?? [], act, alerts: data.alerts, names: data.names };
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -117,13 +131,7 @@ export function Queues({ me }: { me: Me }) {
       </div>
       {error && <Note tone="bad">This list may be out of date. {error}</Note>}
       {act.problem}
-      {data.me ? (
-        <Card className="flex flex-wrap items-center gap-3">
-          <p className="mr-auto text-sm">{onDuty ? <>You are <b>on duty</b> until {ukTime(onDuty)}.</> : <>You are <b>off duty</b>. New work will not be offered to you.</>}</p>
-          {onDuty ? <Button disabled={act.busy} onClick={() => duty(null)}>Go off duty</Button>
-            : [8, 12].map((h) => <Button key={h} kind="primary" disabled={act.busy} onClick={() => duty(inHours(h))}>On duty for {h} hours</Button>)}
-        </Card>
-      ) : <Note tone="warn">You are not in the team directory, so no work can be offered to you. Ask the MDT coordinator to add you.</Note>}
+      <Duty me={data.me} act={act} />
       {adding && <NewTask act={act} onClose={() => setAdding(false)} />}
       <List {...row} heading="Needs you" items={[...data.mine, ...data.roleQueue.filter((t) => t.canTake)]} empty="Nothing is waiting for you." />
       {data.needsAttention && <List {...row} heading="Needs someone to step in" sub="No cover, not accepted in time, overdue, or the owner cannot do it now." items={data.needsAttention} empty="Everything has an owner and is on time." />}

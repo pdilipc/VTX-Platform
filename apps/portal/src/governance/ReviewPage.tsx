@@ -3,6 +3,7 @@ import { startAuthentication } from "@simplewebauthn/browser";
 import type { Review, SignOffPayload } from "@vtx/governance";
 import { ApiError, post, when } from "../api";
 import { Button, Card, Chip, Loading, Note, Title, useGet } from "../ui";
+import { plainly } from "@vtx/governance/hazards";
 import { DiffView } from "./DiffView";
 import { band, HazardLink } from "./HazardLink";
 
@@ -73,9 +74,10 @@ export function ReviewPage({ ruleId, version }: { ruleId: string; version: strin
             <dt>Author</dt><dd>{r.authoredBy.name} ({r.authoredBy.registration})</dd>
             <dt>Change</dt><dd>{r.changeSummary}</dd>
             <dt>Safety suite</dt><dd>{v ? <Chip tone={evidenceOk ? "ok" : "bad"}>{v.passedCases}/{v.totalCases} passed</Chip> : <Chip tone="bad">No evidence</Chip>}</dd>
-            <dt>Hazard</dt><dd>{r.hazard ? <>{r.hazard.id} <Chip tone={band[r.hazard.residual.band]!}>Residual {r.hazard.residual.band} ({r.hazard.residual.score})</Chip><p className="mt-1 text-xs text-soft">{r.hazard.situation}</p></> : <Chip tone="bad">Not linked</Chip>}</dd>
+            <dt>Danger it controls</dt><dd>{r.hazard ? <>{plainly(r.hazard)}<p className="mt-1 text-xs text-soft">{r.hazard.id} <Chip tone={band[r.hazard.residual.band]!}>Remaining risk {r.hazard.residual.band} ({r.hazard.residual.score})</Chip></p></> : <Chip tone="bad">Not chosen yet</Chip>}</dd>
             {r.safetyRationale && <><dt className="col-span-2">What could go wrong, and how it is prevented</dt><dd className="col-span-2 -mt-1">{r.safetyRationale}</dd></>}
           </dl>
+          {r.canLinkHazard && !returning && <HazardLink key={r.hazard?.id} path={path} linked={r.hazard} suggested={r.previousHazardId} onDone={reload} />}
           <div><p className="text-sm font-semibold">Canonical SHA-256 {waiting && "to sign"}</p>
             <code className="mt-1 block break-all rounded-lg bg-plum-900 p-3 text-xs text-white">{r.jdmGraphSha256}</code>
             {r.pathwaySha256 && <><p className="mt-2 text-xs text-soft">The line above covers the rules. This one covers the rest of the pathway. Your key signs both.</p><code className="mt-1 block break-all rounded-lg bg-plum-900 p-3 text-xs text-white">{r.pathwaySha256}</code></>}</div>
@@ -84,7 +86,6 @@ export function ReviewPage({ ruleId, version }: { ruleId: string; version: strin
           {done && !done.pushed && <Note tone="warn">Released here, but the Git server did not accept the tag. Ask a platform admin to push it.</Note>}
           {r.feedback.map((f, i) => <Note key={i} tone="warn"><b>Returned by {f.returnedBy.name}</b>, {when(f.returnedAt)}<p className="mt-1">{f.notes}</p></Note>)}
 
-          {r.canLinkHazard && !returning && <HazardLink key={r.hazard?.id} path={path} linked={r.hazard} suggested={r.previousHazardId} onDone={reload} />}
           {!r.csoApproval && blockers.length > 0 && <Note tone="bad"><b>This cannot be signed</b><ul className="mt-1 list-disc pl-5">{blockers.map((b) => <li key={b.code}>{b.message}</li>)}</ul></Note>}
           {waiting && r.blockers.length === 0 && !returning && (
             <div><label htmlFor="attest" className="text-sm font-semibold">What did you check, and why is this safe to use? (required)</label>

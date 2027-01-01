@@ -9,4 +9,6 @@ export * from "./alerts.js";
 export * from "./readiness.js";
 export * from "./mdt-list.js";
 export * from "./tracks.js";
+export * from "./patient-card.js";
+export * from "./patients.js";
 export { decide, readCase, recordAssessment, refreshAdvice, type Advice, type CaseDetail, type CaseSummary, type Decision as MdtDecision, type DecisionInput, type Recommender, type SavedAssessment } from "./board.js";

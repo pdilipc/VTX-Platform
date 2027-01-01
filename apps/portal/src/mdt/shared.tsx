@@ -12,6 +12,9 @@ export const UNAVAILABLE: Record<Unavailable, string> = {
 /** Staff read times in UK local time. The server stores UTC. */
 export const ukTime = (iso: string) => new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" }).format(new Date(iso));
 export const ukDay = (iso: string) => new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "Europe/London" }).format(new Date(iso));
+/** A name with the reference beside it, so two people with one name are never mixed up. */
+export const named = (names: Record<string, string>, ref: string) => (names[ref] ? `${names[ref]} · ${ref}` : ref);
+export const patientLink = (ref: string) => `#/patients/${encodeURIComponent(ref)}`;
 export const inHours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
 
 export const field = "mt-1 block min-h-11 w-full rounded-lg border border-soft/60 bg-white px-3 text-sm";

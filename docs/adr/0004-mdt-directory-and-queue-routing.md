@@ -24,5 +24,5 @@ Status: proposed (MOD-01 S1), 31 Dec 2026. Covers MDT-FR-01.
 |---|---|
 | MDT-FR-01 directory and registration | packages/mod-01-mdt/test/routing.test.ts; apps/api/test/mdt.test.ts "team directory" |
 | MDT-FR-01 queue routing | apps/api/test/mdt.test.ts "queue routing" |
-| HAZ-VTX-009 no visiting HCAs in the portal | "adds a member, normalises the number and refuses..." (WRONG_CHANNEL) |
+| HAZ-VTX-009 visiting staff see only their own visits (ADR 0013) | "lets a healthcare assistant work their own visits and refuses everything else" |
 | HAZ-VTX-008 traceability | "audits every step without patient free text" |

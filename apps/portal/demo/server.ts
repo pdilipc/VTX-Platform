@@ -15,7 +15,7 @@ import { loadMdtDemo } from "../../api/src/mdt-demo";
 /** Change the number when the tables change, so nobody's browser opens an old layout. */
 const STORE = "vtx-demo-1";
 const WHO = "vtx-demo-who";
-/** Sees every menu entry, so a first-time visitor lands in the whole portal. The API still checks each step. */
+/** Sees every menu entry. A first-time visitor starts at the sign-in screen and finds this account under "Other test accounts". */
 const EVERYONE = { userId: "u-demo", name: "Demo user", registration: "GMC-0000009", jobTitle: "Can open every screen", orgIds: ["verada-clinics-ltd", "verada-health-ltd"], roles: ["PATHWAY_AUTHOR", "CSO_APPROVER", "MDT_COORDINATOR", "MDT_CLINICIAN"] } as (typeof DEV_STAFF)[number];
 
 /** Puts the demo user in the team, and starts a new shift for the same people each time the page opens. */
@@ -56,7 +56,7 @@ export async function startDemo() {
   await joinTeam(db);
   const signIn = (userId: string) => app.answer("POST", "/api/v1/auth/dev-sign-in", { userId });
   const who = localStorage.getItem(WHO);
-  if (who !== "") await signIn(who ?? EVERYONE.userId);
+  if (who) await signIn(who);
 
   const real = window.fetch.bind(window);
   window.fetch = async (input, init) => {
