@@ -45,8 +45,8 @@ export function useAction(reload: () => Promise<unknown>) {
   return { busy, run, problem: problem && <Note tone="bad">{problem}</Note> };
 }
 
-export function NoteForm({ label, action, busy, onSubmit, onClose, children }: { label: string; action: string; busy: boolean; onSubmit: (note: string) => void; onClose: () => void; children?: ReactNode }) {
-  const [note, setNote] = useState("");
+export function NoteForm({ label, start = "", action, busy, onSubmit, onClose, children }: { start?: string; label: string; action: string; busy: boolean; onSubmit: (note: string) => void; onClose: () => void; children?: ReactNode }) {
+  const [note, setNote] = useState(start);
   return (
     <form className="mt-3 space-y-3 rounded-lg border border-line bg-plum-25 p-3" onSubmit={(e) => { e.preventDefault(); onSubmit(note); }}>
       {children}

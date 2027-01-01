@@ -6,7 +6,8 @@ import { CHECKS, ukDate, usable } from "@vtx/mod-01-mdt/readiness";
 import { PATHWAY_IDS, PATHWAYS, type PathwayKey } from "@vtx/mod-01-mdt/roles";
 import { Button, Card, Chip, Loading, Note, Title, useGet } from "../ui";
 import { PatientForm } from "./PatientForm";
-import { field, patientLink, ukDay, ukTime } from "./shared";
+import { Overview, PathwayDetail, pathwayLink, Tabs, type CaseloadData } from "./Caseload";
+import { field, patientLink, ukDay, ukTime, useAction } from "./shared";
 
 const SHOWN = 50;
 /** Every word has to match something, so "hassan 1968" and "999 412" both work. */
@@ -18,30 +19,34 @@ function matches(p: PatientRow, text: string) {
 
 const cell = "py-3 pr-4 align-top";
 
-export function Patients() {
+export function Patients({ view }: { view: PathwayKey | "overview" | "all" }) {
   const { data, error, reload } = useGet<PatientRow[]>("/mdt/patients");
+  const caseload = useGet<CaseloadData>("/mdt/caseload");
+  const again = caseload.reload;
+  const act = useAction(() => Promise.all([reload(), again()]));
   const [text, setText] = useState("");
-  const [pathway, setPathway] = useState<PathwayKey | "all">("all");
   const [adding, setAdding] = useState(false);
-  useEffect(() => { const id = setInterval(() => void reload(), 30_000); return () => clearInterval(id); }, [reload]);
-  if (!data) return <Loading error={error} />;
-  const on = (p: PatientRow, k: PathwayKey | "all") => k === "all" || !!p.card?.pathways.some((x) => x.pathway === k);
-  const found = data.filter((p) => on(p, pathway) && matches(p, text));
-  const today = ukDate(new Date());
+  useEffect(() => { const id = setInterval(() => { void reload(); void again(); }, 30_000); return () => clearInterval(id); }, [reload, again]);
+  if (!data || !caseload.data) return <Loading error={error ?? caseload.error} />;
+  const on = (k: PathwayKey) => data.filter((p) => p.card?.pathways.some((x) => x.pathway === k)).length;
+  const found = data.filter((p) => matches(p, text));
+  const today = ukDate(new Date()), problem = error ?? caseload.error;
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3"><Title>Patients</Title>{!adding && <Button kind="primary" onClick={() => setAdding(true)}>Add a patient</Button>}</div>
-      {error && <Note tone="bad">This list may be out of date. {error}</Note>}
+      {problem && <Note tone="bad">This list may be out of date. {problem}</Note>}
+      {act.problem}
       {adding && <PatientForm patientRef={null} version={0} card={null} onClose={() => setAdding(false)} onSaved={(ref) => { window.location.hash = patientLink(ref); }} />}
       <input type="search" aria-label="Find a patient" placeholder="Name, date of birth or NHS Number" value={text} onChange={(e) => setText(e.target.value)} className={`${field} max-w-md`} />
-      <div role="group" aria-label="Pathway" className="flex flex-wrap gap-x-6 border-b border-line">
-        {(["all", ...PATHWAY_IDS] as const).map((k) => (
-          <button key={k} type="button" aria-pressed={pathway === k} onClick={() => setPathway(k)}
-            className={`-mb-px min-h-11 border-b-2 text-sm ${pathway === k ? "border-plum-600 font-semibold text-plum-600" : "border-transparent text-soft hover:text-ink"}`}>
-            {k === "all" ? "All" : PATHWAYS[k]} ({data.filter((p) => on(p, k)).length})
-          </button>
-        ))}
-      </div>
+      <Tabs label="Pathway" items={[{ href: "#/patients", label: "Overview", current: view === "overview" && !text }, { href: "#/patients/list/all", label: `All patients (${data.length})`, current: view === "all" || !!text },
+        ...PATHWAY_IDS.map((k) => ({ href: pathwayLink(k), label: `${PATHWAYS[k]} (${on(k)})`, current: view === k && !text }))]} />
+      {text || view === "all" ? <List found={found} text={text} today={today} /> : view === "overview" ? <Overview c={caseload.data} patients={data} act={act} /> : <PathwayDetail key={view} k={view} c={caseload.data} patients={data} act={act} />}
+    </div>
+  );
+}
+
+function List({ found, text, today }: { found: PatientRow[]; text: string; today: string }) {
+  return (
       <Card>
         {found.length ? (
           <table className="w-full text-left text-sm">
@@ -64,9 +69,8 @@ export function Patients() {
               })}
             </tbody>
           </table>
-        ) : <p className="text-sm">{text ? "No patient matches that." : "No patients on this pathway."}</p>}
+        ) : <p className="text-sm">{text ? "No patient matches that." : "No patients yet."}</p>}
         {found.length > SHOWN && <p className="mt-3 text-sm text-soft">Showing the first {SHOWN} of {found.length}. Search to find the others.</p>}
       </Card>
-    </div>
   );
 }

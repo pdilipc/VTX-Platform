@@ -110,7 +110,7 @@ function Builder({ stored, engine, readOnly = false, save, own }: { own?: Own | 
     const across = middle(checkIn, l.to) - middle(checkIn, l.from);
     return [{
       id, source: l.from, sourceHandle: l.port, target: l.to, targetHandle: across > 150 ? "left" : across < -150 ? "right" : "top", interactionWidth: 26, ariaLabel: `Line from ${s === "start" ? "Start" : s.name}${port.label ? `, ${port.label}` : ""}. ${level ?? "No"} severity. Press Enter to change.`, type: "smoothstep", pathOptions: { borderRadius: 6, offset: 14 },
-      style: { stroke: arrow === id ? "#AE0070" : color, strokeWidth: arrow === id || level === "red" || level === "amber" ? 3 : 2 }, markerEnd: { type: MarkerType.ArrowClosed, color: arrow === id ? "#AE0070" : color, width: 26, height: 26, markerUnits: "userSpaceOnUse" },
+      style: { stroke: arrow === id ? "#4A1030" : color, strokeWidth: arrow === id || level === "red" || level === "amber" ? 3 : 2 }, markerEnd: { type: MarkerType.ArrowClosed, color: arrow === id ? "#4A1030" : color, width: 26, height: 26, markerUnits: "userSpaceOnUse" },
     } as Edge];
   }), [checkIn, arrow]);
 

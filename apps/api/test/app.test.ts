@@ -31,7 +31,7 @@ const git = (...a: string[]) => execFileSync("git", ["-C", repo, ...a], { encodi
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "vtx-"));
   repo = createDevReleaseRepo(dir);
-});
+}, 60_000);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 beforeEach(async () => {

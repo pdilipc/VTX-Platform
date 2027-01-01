@@ -2,6 +2,8 @@
  * The care loop: the eight steps an early warning signal goes through, and who holds it at each one.
  * Steps, wording and order are those of the V3.1 prototype. Pure functions and no imports with code, so the portal can use it.
  */
+import type { WardPlan } from "./caseload-model.js";
+import type { RehabSetup } from "./rehab-model.js";
 import type { TeamRole } from "./roles.js";
 
 export const STATIONS = {
@@ -49,6 +51,18 @@ export const CONFIRM = {
   PHARMACY: ["Dose checked against kidney function", "Interactions checked and any sick-day rules given", "Allergy confirmed and medicines list reconciled"],
 } as const;
 
+/** Why an Urgent alert may go back to Review. `check`: only with a spot check on record. `note`: say what the evidence is. */
+export const CALM_REASONS = {
+  REPEAT: { label: "Repeat reading", hint: "A spot check newer than the alert", check: true, note: false }, BASELINE: { label: "Within the patient's agreed baseline", hint: "Say which baseline, and who agreed it", check: true, note: true },
+  DEVICE: { label: "Device or signal fault", hint: "Say what was wrong", check: false, note: true }, SEEN: { label: "Clinician assessed in person", hint: "Say who, and when", check: false, note: true },
+} as const;
+export type CalmReason = keyof typeof CALM_REASONS;
+/** Going back to Review: a doctor signs first if the patient still scores, then the observations are repeated. */
+export const CALM_STEPS = {
+  COSIGN: { task: "Co-sign: back to Review?", role: "VIRTUAL_WARD_MD", minutes: 30 }, RECHECK: { task: "Recheck the observations", role: "VIRTUAL_HUB_NURSE", minutes: 60 },
+} as const satisfies Record<string, { task: string; role: TeamRole; minutes: number }>;
+export type CalmStep = keyof typeof CALM_STEPS;
+
 export const OUTCOMES = {
   WARD: { label: "Infection monitoring ward", option: "Infection monitoring ward", note: "Stays at home. You are ward lead. Daily review", centre: "Monitoring ward" },
   HOME: { label: "Managed on the pathway", option: "Manage on the pathway", note: "Stays with the pathway team at home", centre: "On pathway" },
@@ -89,12 +103,14 @@ export const BLOOD_BANDS = { GREEN: "In range", AMBER: "Amber", RED: "Red" } as 
 /** A check in the plan. Without a role it is done by the patient or a device, and VTX does not watch it yet. */
 export interface PlanCheck { what: string; when: string; who: string; role: TeamRole | null; hours: number | null; /** UK hour of the day it is due, the first one at least `hours` from now. */ at?: number }
 /** `days`: the longest it may run, for the picture of how far along it is. `review`: when the patient is next looked at. */
-export interface LoopPlan { title: string; span: string; days: number; review: string; checks: PlanCheck[] }
+export interface LoopPlan { title: string; span: string; days: number; review: string; checks: PlanCheck[]; /** For a ward: what the ward plan starts with. */ ward?: Pick<WardPlan, "where" | "monitoring" | "worse" | "checks" | "criteria"> }
 export interface Signal {
   title: string; rule: string; sinceUtc: string;
   readings: { label: string; value: string; unit: string; usual: string }[]; notMeasured: string; background: string;
   /** Something that waits for the outcome, and the task in the plan that settles it. */
   gate: { title: string; task: string } | null;
+  /** Therapy the patient is having. The plan then starts the rehab decision instead of an ordinary task. */
+  rehab?: RehabSetup;
   plans: Partial<Record<Outcome, LoopPlan>>;
   /** Made-up answers for the demo patient, offered as a button on each form. */
   example: LoopExample | null;
@@ -113,7 +129,10 @@ export type LoopAct =
   | { kind: "GP"; outcome: (typeof GP_OUTCOMES)[number]; newMedicine: boolean; note: string }
   | { kind: "PHARMACY"; confirmed: string[]; note: string }
   | { kind: "ACK"; note: string }
-  | { kind: "RED_FLAG"; note: string };
+  | { kind: "RED_FLAG"; note: string }
+  | { kind: "CALM"; reason: CalmReason; note: string }
+  | { kind: "COSIGN"; agree: boolean; note: string }
+  | { kind: "RECHECK"; vitals: Vitals; note: string };
 export type LoopEvent = { kind: "SIGNAL"; signal: Signal; pathway: string } | LoopAct;
 export type ActKind = LoopAct["kind"];
 
@@ -123,13 +142,18 @@ export const ALLOWED: Record<Phase, readonly ActKind[]> = {
   SBAR: ["SBAR"], GP: ["GP"], PHARMACY: ["PHARMACY"], ACK: ["ACK"], CLOSED: [],
 };
 export const canCall999 = (p: Phase) => p !== "ACK" && p !== "CLOSED";
+/** Beside the eight steps: they change how urgent the alert is, not where it is. */
+export const isCalmAct = (k: ActKind): k is "CALM" | CalmStep => k === "CALM" || k in CALM_STEPS;
+export const canCalm = (s: LoopState) => s.urgent && !s.calm && s.phase !== "CLOSED" && s.outcome !== "HOSPITAL";
+/** Medium or high, or 3 in any one part: the scores that NEWS2 says need an urgent review. */
+export const stillUnwell = (v: Vitals) => news2(v).band !== "Low";
 
 export type StationState = "DONE" | "NOW" | "TODO" | "SKIPPED";
-export interface LoopState { phase: Phase; urgent: boolean; admitted: boolean; outcome: Outcome | null; done: Partial<Record<Station, string>>; skipped: Station[] }
+export interface LoopState { phase: Phase; urgent: boolean; admitted: boolean; outcome: Outcome | null; done: Partial<Record<Station, string>>; skipped: Station[]; /** Going back to Review, and what that waits for. */ calm: CalmStep | null; /** The newest full set of observations. */ vitals: Vitals | null }
 
 /** The whole state comes from the recorded steps, so the picture can never disagree with the record. */
 export function loopState(events: { event: LoopEvent; atUtc: string }[]): LoopState {
-  const s: LoopState = { phase: "DECIDE", urgent: false, admitted: false, outcome: null, done: {}, skipped: [] };
+  const s: LoopState = { phase: "DECIDE", urgent: false, admitted: false, outcome: null, done: {}, skipped: [], calm: null, vitals: null };
   const skipOpen = (keep: Station[] = []) => { s.skipped = STATION_IDS.filter((x) => !s.done[x] && !keep.includes(x)); };
   for (const { event: e, atUtc } of events) {
     switch (e.kind) {
@@ -139,18 +163,21 @@ export function loopState(events: { event: LoopEvent; atUtc: string }[]): LoopSt
         if (e.decision === "DISMISS") { s.phase = "CLOSED"; s.outcome = "DISMISSED"; skipOpen(); } else { s.phase = "ASSIGN_CHECK"; s.urgent = e.decision === "URGENT"; }
         break;
       case "ASSIGN_CHECK": s.phase = "CHECK"; break;
-      case "CHECK": s.done.HCA = atUtc; s.phase = "DECIDE_BLOODS"; break;
+      case "CHECK": s.done.HCA = atUtc; s.vitals = e.vitals; s.phase = "DECIDE_BLOODS"; break;
       case "NO_ACTION": s.phase = "CLOSED"; s.outcome = "NO_ACTION"; skipOpen(); break;
       case "ASSIGN_BLOODS": s.phase = "BLOODS"; break;
       case "SKIP_BLOODS": s.skipped.push("BLOODS"); s.phase = "SBAR"; break;
       case "BLOODS": s.done.BLOODS = atUtc; s.phase = "SBAR"; break;
       case "SBAR": s.done.SBAR = atUtc; s.phase = "GP"; s.admitted = e.admit; break;
       case "GP":
-        s.done.GP = atUtc; s.outcome = e.outcome; s.admitted = e.outcome === "WARD";
+        s.done.GP = atUtc; s.outcome = e.outcome; s.admitted = e.outcome === "WARD"; if (e.outcome === "HOSPITAL") s.calm = null;
         if (e.newMedicine) s.phase = "PHARMACY"; else { s.skipped.push("PHARMACY"); s.phase = "ACK"; }
         break;
       case "PHARMACY": s.done.PHARMACY = atUtc; s.phase = "ACK"; break;
-      case "RED_FLAG": s.urgent = true; s.admitted = false; s.outcome = "HOSPITAL"; s.phase = "ACK"; skipOpen(["ACK"]); break;
+      case "RED_FLAG": s.urgent = true; s.calm = null; s.admitted = false; s.outcome = "HOSPITAL"; s.phase = "ACK"; skipOpen(["ACK"]); break;
+      case "CALM": if (s.vitals && stillUnwell(s.vitals)) s.calm = "COSIGN"; else { s.calm = "RECHECK"; s.urgent = false; } break;
+      case "COSIGN": s.calm = e.agree ? "RECHECK" : null; s.urgent = !e.agree; break;
+      case "RECHECK": s.vitals = e.vitals; s.calm = null; s.urgent = stillUnwell(e.vitals); break;
       case "ACK": s.done.ACK = atUtc; s.phase = "CLOSED"; break;
     }
   }
@@ -179,6 +206,9 @@ export function describe(e: LoopEvent, name: (id: string) => string): { what: st
     case "GP": return { what: `GP decision: ${OUTCOMES[e.outcome].option}`, detail: e.newMedicine ? "New medicine prescribed" : "No new medicine" };
     case "PHARMACY": return { what: "Pharmacist check", detail: e.confirmed.join(". ") };
     case "RED_FLAG": return { what: "999 called", detail: "" };
+    case "CALM": return { what: "Asked to go back to Review", detail: CALM_REASONS[e.reason].label };
+    case "COSIGN": return e.agree ? { what: "Co-signed: back to Review", detail: "Recheck within 1 hour" } : { what: "Not co-signed: stays Urgent", detail: "" };
+    case "RECHECK": { const n = news2(e.vitals); return { what: `Recheck: NEWS2 ${n.total}, ${n.band.toLowerCase()}. ${stillUnwell(e.vitals) ? "Urgent again" : "Stays at Review"}`, detail: vitalLine(e.vitals) }; }
     case "ACK": return { what: "Plan acknowledged, loop closed", detail: "" };
   }
 }

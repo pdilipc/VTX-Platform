@@ -31,6 +31,7 @@ export const DEV_STAFF: StaffUser[] = [
   { userId: "u-hca", name: "Demo Visiting HCA", registration: "DEMO-0004", jobTitle: "Visiting HCA", orgIds: ["verada-clinics-ltd"], roles: ["VISITING_HCA"] },
   // The people in the V3.1 MDT prototype whose screens exist. apps/portal/src/signin/roles.ts describes every role.
   { userId: "u-okafor", name: "S. Okafor RN", registration: "NMC-00A0003Z", jobTitle: "Virtual Nurse", orgIds: ["verada-clinics-ltd"], roles: ["VIRTUAL_WARD_OPERATOR"] },
+  { userId: "u-night", name: "Demo Night Nurse", registration: "NMC-00A0009Z", jobTitle: "Virtual Nurse, nights", orgIds: ["verada-clinics-ltd"], roles: ["VIRTUAL_WARD_OPERATOR"] },
   { userId: "u-rao", name: "Dr K. Rao", registration: "GMC-0000005", jobTitle: "Verada GP", orgIds: ["verada-clinics-ltd"], roles: ["MDT_CLINICIAN"] },
   { userId: "u-shah", name: "R. Shah", registration: "GPhC-0000002", jobTitle: "Clinical Pharmacist", orgIds: ["verada-clinics-ltd"], roles: ["MDT_CLINICIAN"] },
   { userId: "u-mensah", name: "Dr A. Mensah", registration: "HCPC-PYL000002", jobTitle: "Mental Health Practitioner", orgIds: ["verada-clinics-ltd"], roles: ["MDT_CLINICIAN"] },

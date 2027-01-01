@@ -28,7 +28,7 @@ async function joinTeam(db: Db) {
       const m = await addMember(q, setUp, ORG, { name: EVERYONE.name, roles: [...roles], pathways: ["sleep", "virtual-ward"], userId: EVERYONE.userId, registration: { regulator: "GMC", number: "0000009" } }, DEV_STAFF);
       await recordCheck(q, setUp, ORG, m.memberId, { outcome: "CLEAR", nextCheckDue: new Date(now.getTime() + 90 * day).toISOString(), confirmed: confirmationsFor([...roles]) }, now);
     }
-    for (const m of await listMembers(q, ORG)) if (m.userId && m.userId !== "u-pharm") await setDuty(q, setUp, ORG, m.memberId, new Date(now.getTime() + 10 * 3_600_000).toISOString(), now);
+    for (const m of await listMembers(q, ORG)) if (m.userId && !["u-pharm", "u-night"].includes(m.userId)) await setDuty(q, setUp, ORG, m.memberId, new Date(now.getTime() + 10 * 3_600_000).toISOString(), now);
   });
 }
 

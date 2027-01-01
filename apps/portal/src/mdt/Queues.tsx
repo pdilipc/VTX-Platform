@@ -1,3 +1,4 @@
+import { WARD_TASKS } from "@vtx/mod-01-mdt/caseload-model";
 import { useEffect, useState } from "react";
 import type { Alert, Queues as BaseQueues, QueuedTask } from "@vtx/mod-01-mdt";
 import { laterThanStandard, STANDARD, TIERS } from "@vtx/mod-01-mdt/limits";
@@ -37,6 +38,7 @@ export function TaskRow({ t, names, alert, mine, coordinator, team, act }: { t: 
   const send = (path: string, body: object = {}) => act.run(() => post(`${url}/${path}`, body)).then((ok) => { if (ok) setForm(null); });
   const able = team.filter((m) => m.onDuty && m.userId && m.memberId !== t.ownerId && m.roles.includes(t.role) && m.pathways.includes(t.pathway) && ["CLEAR", "NOT_NEEDED"].includes(m.registrationState));
   const hold = !!t.caseId && HOLD_ROLES.some((r) => r === t.role); // closes itself when the results are in
+  const onWard = WARD_TASKS.includes(t.title) && ["Monitoring ward", "Episode plan"].includes(t.createdBy.name); // closes itself when the review is recorded
   const note = { busy: act.busy, onClose: () => setForm(null) };
   const accept = mine && t.status === "OFFERED" ? "Accept" : t.canTake ? "Take" : null;
   const owner = !t.ownerName ? "No owner" : t.status === "ACCEPTED" ? (mine ? "Accepted by you" : `With ${t.ownerName}`) : `Offered to ${mine ? "you" : t.ownerName}`;
@@ -52,16 +54,17 @@ export function TaskRow({ t, names, alert, mine, coordinator, team, act }: { t: 
       meta={<><span className="block">Due {ukTime(t.dueAtUtc)}</span><span className="block text-soft">{owner}</span></>}
       action={accept && <Button kind="primary" disabled={act.busy} onClick={() => void send("accept")}>{accept}</Button>}>
       <p className="text-soft">{t.episodeRef} · {PATHWAYS[t.pathway]} · {t.routingReason}</p>
+      {onWard && <p><a className="text-plum-600 underline underline-offset-2" href={`#/wards/${encodeURIComponent(t.patientRef)}`}>Record this on the Monitoring wards page</a></p>}
       {t.loopStep && <p><a className="text-plum-600 underline underline-offset-2" href={patientLink(t.patientRef)}>Do this step on the patient's page</a></p>}
       {!t.loopStep && names[t.patientRef] && !onPatientPage && <p><a className="text-plum-600 underline underline-offset-2" href={patientLink(t.patientRef)}>Open {names[t.patientRef]}'s page</a></p>}
-      {t.notes.map((n) => <p key={n.atUtc}>{n.kind === "MOVED" ? "Moved" : "Handed back"} by {n.by}: {n.text}</p>)}
+      {t.notes.map((n) => <p key={n.atUtc}>{n.kind === "MOVED" ? "Moved" : n.kind === "HANDOVER" ? "Handover" : "Handed back"} by {n.by}: {n.text}</p>)}
       {alert && <AlertDetail a={alert} />}
       {t.caseId && <p><a className="text-plum-600 underline underline-offset-2" href={`#/mdt/${t.caseId}`}>{hold ? "Record the results on the case" : "Open the case"}</a>{hold && ". This task then closes by itself."}</p>}
       <div className="flex flex-wrap gap-2">
-        {mine && t.status === "ACCEPTED" && !hold && !t.loopStep && <Button kind="primary" onClick={() => setForm("complete")}>Complete</Button>}
+        {mine && t.status === "ACCEPTED" && !hold && !t.loopStep && !onWard && <Button kind="primary" onClick={() => setForm("complete")}>Complete</Button>}
         {mine && <Button onClick={() => setForm("hand-back")}>Hand back</Button>}
         {coordinator && <Button onClick={() => setForm("assign")}>Give to someone</Button>}
-        {coordinator && !t.alertId && !hold && !t.loopStep && <Button onClick={() => setForm("cancel")}>Cancel task</Button>}
+        {coordinator && !t.alertId && !hold && !t.loopStep && !onWard && <Button onClick={() => setForm("cancel")}>Cancel task</Button>}
       </div>
       {form === "complete" && <NoteForm {...note} label="What was done?" action="Mark as done" onSubmit={(n) => void send("complete", { note: n })} />}
       {form === "hand-back" && <NoteForm {...note} label="Why are you handing this back?" action="Hand back" onSubmit={(n) => void send("hand-back", { note: n })} />}

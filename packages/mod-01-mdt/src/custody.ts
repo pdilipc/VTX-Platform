@@ -75,7 +75,7 @@ export async function custodyOf(q: Queryable, orgId: string, patientRef: string,
     const end = ends.find((e) => e.episode_ref === episodeRef);
     const done = new Set(work.filter((t) => t.status !== "CANCELLED").map((t) => t.title));
     return {
-      episodeRef, title: held?.title ?? (episodeRef.endsWith("-PLAN") ? "Checks in the plan" : work[0]!.title), pathway: work[0]?.pathway ?? null,
+      episodeRef, title: held?.title ?? (episodeRef.endsWith("-PLAN") ? "Checks in the plan" : episodeRef.includes("-MDT-") ? "Actions from an MDT meeting" : episodeRef.endsWith("-REHAB") ? "Rehab decision" : episodeRef.endsWith("-CALM") ? "From Urgent back to Review" : work[0]!.title), pathway: work[0]?.pathway ?? null,
       steps: [
         ...(held?.steps ?? []).map((s): CustodyStep => ({ ...s, about: null, note: null, source: "RECORD" })),
         ...log.filter((e) => (e.subject as Row).episodeRef === episodeRef).flatMap((e) => stepOf(e, work.find((t) => t.taskId === (e.subject as Row).taskId), name) ?? []),

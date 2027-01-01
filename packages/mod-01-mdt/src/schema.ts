@@ -115,6 +115,101 @@ const STATEMENTS = [
     body        text NOT NULL CHECK (length(trim(body)) > 0),
     at_utc      timestamptz NOT NULL
   )`,
+  // The rehab decision that follows an alert: one row for each step.
+  `CREATE TABLE IF NOT EXISTS mdt_rehab_events (
+    org_id      text NOT NULL,
+    patient_ref text NOT NULL,
+    episode_ref text NOT NULL,
+    n           integer NOT NULL CHECK (n >= 0),
+    event       jsonb NOT NULL,
+    done_by     jsonb NOT NULL,
+    at_utc      timestamptz NOT NULL,
+    PRIMARY KEY (org_id, patient_ref, episode_ref, n)
+  )`,
+  // Pathway MDT meetings. An agenda item is its steps: listed, questions, input, outcome.
+  `CREATE TABLE IF NOT EXISTS mdt_meetings (
+    org_id     text NOT NULL,
+    meeting_id text PRIMARY KEY,
+    pathway    text NOT NULL,
+    starts_at  timestamptz NOT NULL,
+    ends_at    timestamptz NOT NULL,
+    closes_at  timestamptz NOT NULL,
+    place      text NOT NULL,
+    chair_id   text NOT NULL REFERENCES mdt_members (member_id),
+    attending  jsonb NOT NULL,
+    UNIQUE (org_id, pathway, starts_at),
+    CHECK (closes_at <= starts_at AND starts_at < ends_at)
+  )`,
+  `CREATE TABLE IF NOT EXISTS mdt_meeting_events (
+    seq         bigserial PRIMARY KEY,
+    org_id      text NOT NULL,
+    item_id     text NOT NULL,
+    n           integer NOT NULL CHECK (n >= 0),
+    meeting_id  text NOT NULL REFERENCES mdt_meetings (meeting_id),
+    patient_ref text NOT NULL,
+    event       jsonb NOT NULL,
+    done_by     jsonb NOT NULL,
+    at_utc      timestamptz NOT NULL,
+    UNIQUE (org_id, item_id, n)
+  )`,
+  // The chair records one outcome.
+  `CREATE UNIQUE INDEX IF NOT EXISTS mdt_one_outcome ON mdt_meeting_events (org_id, item_id) WHERE event->>'kind' = 'OUTCOME'`,
+  // What may send data to VTX: settings, sample trials, the safety officer's answer, stock counts.
+  `CREATE TABLE IF NOT EXISTS mdt_connection_events (
+    org_id        text NOT NULL,
+    connection_id text NOT NULL,
+    n             integer NOT NULL CHECK (n >= 0),
+    event         jsonb NOT NULL,
+    done_by       jsonb NOT NULL,
+    at_utc        timestamptz NOT NULL,
+    PRIMARY KEY (org_id, connection_id, n)
+  )`,
+  // A stay on a monitoring ward: admitted, stepped down by the ward lead, accepted back by the pathway.
+  `CREATE TABLE IF NOT EXISTS mdt_ward_events (
+    org_id      text NOT NULL,
+    patient_ref text NOT NULL,
+    stay_ref    text NOT NULL,
+    n           integer NOT NULL CHECK (n >= 0),
+    event       jsonb NOT NULL,
+    done_by     jsonb NOT NULL,
+    at_utc      timestamptz NOT NULL,
+    PRIMARY KEY (org_id, patient_ref, stay_ref, n)
+  )`,
+  // What the ward lead and the nurses write during a stay: the plan, daily reviews and checks.
+  `CREATE TABLE IF NOT EXISTS mdt_ward_notes (
+    org_id      text NOT NULL,
+    patient_ref text NOT NULL,
+    stay_ref    text NOT NULL,
+    n           integer NOT NULL CHECK (n >= 0),
+    event       jsonb NOT NULL,
+    done_by     jsonb NOT NULL,
+    at_utc      timestamptz NOT NULL,
+    PRIMARY KEY (org_id, patient_ref, stay_ref, n)
+  )`,
+  // A booking holds a person, a place and equipment for a time. Booked, moved, then done or cancelled.
+  `CREATE TABLE IF NOT EXISTS mdt_booking_events (
+    org_id      text NOT NULL,
+    booking_id  text NOT NULL,
+    n           integer NOT NULL CHECK (n >= 0),
+    patient_ref text NOT NULL,
+    event       jsonb NOT NULL,
+    done_by     jsonb NOT NULL,
+    at_utc      timestamptz NOT NULL,
+    PRIMARY KEY (org_id, booking_id, n)
+  )`,
+  // Where a patient is in the 12-week cycle. The highest n is current.
+  `CREATE TABLE IF NOT EXISTS mdt_cycle_stages (
+    org_id      text NOT NULL,
+    patient_ref text NOT NULL,
+    pathway     text NOT NULL,
+    n           integer NOT NULL CHECK (n > 0),
+    stage       text NOT NULL CHECK (stage IN ('TRIAGE','BASELINE','GOALS','ACTIVE','MID_POINT','STEP_DOWN')),
+    started_on  timestamptz,
+    note        text NOT NULL CHECK (length(trim(note)) > 0),
+    done_by     jsonb NOT NULL,
+    at_utc      timestamptz NOT NULL,
+    PRIMARY KEY (org_id, patient_ref, pathway, n)
+  )`,
   `CREATE TABLE IF NOT EXISTS mdt_cases (
     case_id      text PRIMARY KEY,
     org_id       text NOT NULL,
@@ -239,7 +334,7 @@ const STATEMENTS = [
     PRIMARY KEY (org_id, patient_ref, episode_ref)
   )`,
   `CREATE INDEX IF NOT EXISTS audit_by_patient ON audit_log ((entry->'subject'->>'patientRef'))`,
-  ...["mdt_patients", "mdt_patient_records", "mdt_episode_ends", "mdt_loop_events", "mdt_loop_messages", "mdt_results", "mdt_lists", "mdt_list_entries", "mdt_assessments", "mdt_advice", "mdt_decisions"].map((t) => `CREATE OR REPLACE TRIGGER ${t}_keep BEFORE UPDATE OR DELETE ON ${t} FOR EACH ROW EXECUTE FUNCTION mdt_keep()`),
+  ...["mdt_patients", "mdt_patient_records", "mdt_episode_ends", "mdt_loop_events", "mdt_loop_messages", "mdt_rehab_events", "mdt_ward_events", "mdt_meetings", "mdt_meeting_events", "mdt_connection_events", "mdt_ward_notes", "mdt_booking_events", "mdt_cycle_stages", "mdt_results", "mdt_lists", "mdt_list_entries", "mdt_assessments", "mdt_advice", "mdt_decisions"].map((t) => `CREATE OR REPLACE TRIGGER ${t}_keep BEFORE UPDATE OR DELETE ON ${t} FOR EACH ROW EXECUTE FUNCTION mdt_keep()`),
   `CREATE OR REPLACE FUNCTION mdt_guard_case() RETURNS trigger LANGUAGE plpgsql AS $$
   BEGIN
     IF TG_OP = 'UPDATE' AND OLD.listed_lock IS NULL AND OLD.withdrawn_at IS NULL

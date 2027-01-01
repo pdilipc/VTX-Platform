@@ -3,12 +3,12 @@
  * Dates are written as in the prototype, where today is 6 December 2026, and move so that its "today" is the day the data is loaded.
  */
 import type { Db, StaffUser } from "@vtx/governance";
-import { cancelTask, createTask, recordsOf, saveRecord, type PathwayKey, type PatientRecord, type RecordTable, type TeamRole } from "@vtx/mod-01-mdt";
+import { admitToWard, cancelTask, createTask, PATHWAY_IDS, PATHWAYS, recordsOf, recordStage, recordStepDown, saveRecord, WARDS, type Stage, type Ward, type PathwayKey, type PatientRecord, type RecordTable, type TeamRole } from "@vtx/mod-01-mdt";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const DAY = 86_400_000;
-const PROTOTYPE_TODAY = Date.UTC(2026, 11, 6);
-const ukClock = (d: Date) => Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" }).formatToParts(d).map((p) => [p.type, Number(p.value)])) as Record<"year" | "month" | "day" | "hour" | "minute", number>;
+export const DAY = 86_400_000;
+export const PROTOTYPE_TODAY = Date.UTC(2026, 11, 6);
+export const ukClock = (d: Date) => Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" }).formatToParts(d).map((p) => [p.type, Number(p.value)])) as Record<"year" | "month" | "day" | "hour" | "minute", number>;
 
 /** Moves every "6 Dec" in a text by `days`. "Mar 2019" has no day and stays. */
 export function shiftDates(text: string, days: number): string {
@@ -20,10 +20,10 @@ export function shiftDates(text: string, days: number): string {
   });
 }
 
-const shiftAll = <T>(x: T, days: number): T => JSON.parse(JSON.stringify(x), (_k, v) => (typeof v === "string" ? shiftDates(v, days) : v)) as T;
+export const shiftAll = <T>(x: T, days: number): T => JSON.parse(JSON.stringify(x), (_k, v) => (typeof v === "string" ? shiftDates(v, days) : v)) as T;
 
 /** "6 Dec 06:58" (UK time, winter) as an instant on the moved calendar. The offset is read from the day itself, so it holds in summer. */
-function instant(text: string, days: number): string {
+export function instant(text: string, days: number): string {
   const [, d, m, h, min] = /^(\d+) (\w+) (\d\d):(\d\d)$/.exec(text)!;
   const t = Date.UTC(2026, MONTHS.indexOf(m!), Number(d), Number(h), Number(min)) + days * DAY;
   const uk = ukClock(new Date(t));
@@ -43,6 +43,13 @@ const ARTHUR: PatientRecord = {
   ],
   trend: { title: "Overnight breathing rate, 14 nights", unit: "a minute", usual: [16, 18], exampleLimit: 22,
     points: [17, 16, 17, 18, 17, 16, 17, 19, 21, 23, 19, 18, 20, 24].map((value, i) => ({ day: i < 8 ? `${23 + i} Nov` : `${i - 7} Dec`, value })) },
+  worklist: [
+    table("Neurorehabilitation", ["Minutes this week", "GAS goals", "Key measure", "Session"], [["95 of 135", "2 of 3 on track", "10-metre walk 0.42 to 0.61 m/s", "recoveriX 14:00, PT 15:30"]]),
+    table("Cardiovascular", ["Key measure", "Next"], [["Heart rate 104 overnight. No blood pressure for 3 days. On apixaban", "Bloods 10 Dec"]]),
+    table("Metabolic and Renal", ["Key measure", "Next"], [["Time in range 64%. eGFR 52, was 58", "eGFR 10 Dec"]]),
+    table("Medicines", ["Item", "Detail", "Due"], [["Reconciliation", "Amlodipine 5 mg (GP, 29 Nov) not in the EPR. eGFR 52", "Today"]]),
+    table("Mental Health", ["PHQ-9", "GAD-7", "Item 9", "Next"], [["12, was 6", "8", "0", "Review within 7 days"]]),
+  ],
   tabs: {
     readings: [
       table("Readings", ["Measure", "Latest", "Usual or target", "Source"], [
@@ -58,10 +65,6 @@ const ARTHUR: PatientRecord = {
         ["2 Dec 06:40", "Breathing rate 23 for 2 h 10 min, heart rate 101", "J. Patel RN called at 08:50", "No signs of infection, pulse regular, watch for a repeat"],
         ["27 Nov 09:00", "Blood pressure cuff, no reading for 48 h", "A. Reid RN made a reminder call", "Reading at 11:20, 128/76"],
       ]),
-      table("On MDT agendas", ["Meeting", "Question", "Evidence", "Before the meeting"], [
-        ["Neurorehabilitation MDT, Thu 10 Dec 10:00. Chair Dr L. Osei", "Infection or rhythm? Is amlodipine causing the ankle swelling? Do renal doses need changing?", "Overnight alert on 2 nights in 7, eGFR 58 to 52, PHQ-9 12, AF on apixaban", "Medicines reconciliation (R. Shah). Urine dip and culture on 7 Dec"],
-        ["Cardiovascular MDT, Fri 11 Dec 09:00. Chair Dr P. Mehta", "Is rate control enough on bisoprolol? Apixaban dose now that eGFR is 52?", "AF, resting heart rate 88 to 104 overnight, eGFR 58 to 52", "Repeat U&E, HCA visit 7 Dec"],
-      ], "Rhythm and renal doses are on both agendas. The Neurorehabilitation MDT decides first, and the Cardiovascular MDT confirms or changes. R. Shah is needed at both."),
       table("Not referred yet", ["Finding", "Result", "Where it could go"], [["Home sleep test (Sunrise), 28 Nov", "AHI 17.9, moderate sleep apnoea. STOP-Bang 5. Fatigue since the stroke", "Respiratory, Dr F. Hussain"]]),
     ],
     session: [
@@ -124,6 +127,29 @@ const ARTHUR: PatientRecord = {
         ["Video: reach, grasp, cup to mouth", "3 Dec", "1 min 12 s", "OT: trunk lean, use for goal 2"], ["Video: sit to stand, 5 times", "5 Dec", "48 s. Arthur asked about knee pain", "! Waiting for PT review by 9 Dec"], ["Stroke Impact Scale (SIS-16)", "1 Dec", "52 to 61 of 100", "Scored"],
         ["EQ-5D-5L", "1 Dec", "EQ VAS 55 to 65", "Scored"], ["Experience of care", "4 Dec", "4 of 5. \"Calls come at different times\"", "J. Patel RN fixed the call slot at 09:00"],
       ]),
+    ],
+  },
+  // As in the prototype. The standards themselves are in protocols-model.ts.
+  checks: {
+    rehab: [
+      { area: "Eligibility", now: "AF, heart rate 104 overnight. Rhythm check before the next recoveriX session", state: "CHECK" },
+      { area: "Measures", now: "Next set due 8 Dec, before the MDT on 10 Dec", state: "OK" },
+      { area: "Device reports", now: "All read", state: "OK" },
+      { area: "Patient videos", now: "Sit to stand, 5 Dec. Review due 9 Dec", state: "DUE" },
+      { area: "No progress", now: "Fugl-Meyer up 7, below the MCID at 8 weeks. Listed for 10 Dec", state: "LISTED" },
+      { area: "Session safety", now: "Overnight alert today. The physiotherapy session at 10:30 needs a decision", state: "DECIDE", settledBy: "SESSION" },
+    ],
+    medicines: [
+      { area: "Scope", now: "5 active medicines. Apixaban is high risk, bisoprolol is in his cardiovascular plan", state: "OK" },
+      { area: "Reconciliation", now: "Amlodipine started 29 Nov, not reconciled", state: "DUE", settledBy: "EP-SYN-0017-P1" },
+      { area: "Anticoagulant bloods", now: "eGFR 52. U&E due 10 Dec", state: "DUE", settledBy: "EP-SYN-0017-BLOODS" },
+      { area: "Renal doses", now: "eGFR 58 to 52. Apixaban criteria checked", state: "OK" },
+    ],
+    "mental-health": [
+      { area: "Screening", now: "Last 6 Dec, next 20 Dec", state: "OK" },
+      { area: "Low mood", now: "PHQ-9 12, up 6. Review by 13 Dec", state: "DUE", settledBy: "EP-SYN-0017-M1" },
+      { area: "Risk", now: "Item 9 scored 0", state: "OK" },
+      { area: "Missed screen", now: "Not missed", state: "OK" },
     ],
   },
   examplePlan: {
@@ -190,7 +216,7 @@ interface Case {
   /** The prototype's caseload row: columns and values. */
   rows: [pathway: string, columns: string[], values: string[]][];
   flag?: { level: "URGENT" | "REVIEW" | "NO_DATA"; why: string; at: string; by: string; holder: string };
-  mdt?: string[]; ward?: string[]; work?: Work[];
+  ward?: string[]; work?: Work[];
 }
 const w = (title: string, role: TeamRole, pathway: PathwayKey, hours: number, urgent?: true): Work => ({ title, role, pathway, hours, ...(urgent ? { urgent } : {}) });
 const NEURO = ["Minutes this week", "GAS goals", "Key measure", "Session"], KEY = ["Key measure", "Next"], MOOD = ["PHQ-9", "GAD-7", "Item 9", "Next"], MEDS = ["Item", "Detail", "Due"];
@@ -198,15 +224,14 @@ const NEURO = ["Minutes this week", "GAS goals", "Key measure", "Session"], KEY 
 const OTHERS: Case[] = [
   { ref: "SYN-0008", rows: [["Cardiovascular", KEY, ["Blood pressure 172/98, target below 130/80", "Verada GP today"]], ["Medicines", MEDS, ["Medicines review", "172/98 on 3 antihypertensives", "Today, with own GP"]]],
     flag: { level: "URGENT", why: "Blood pressure 172/98 at 06:00, usually 130s/80s.", at: "6 Dec 06:00", by: "Priya, home cuff", holder: "S. Okafor RN" },
-    mdt: ["Neurorehabilitation MDT, Thu 10 Dec", "Blood pressure above plan on three medicines. Change treatment here, or hand back to her own GP?", "S. Okafor RN"],
     work: [w("Repeat the blood pressure", "COMMUNITY_NURSE", "cardiovascular", 1, true), w("Medicines review with her own GP", "IP_PHARMACIST", "cardiovascular", 6)] },
   { ref: "SYN-0006", rows: [["Respiratory", KEY, ["SpO2 87%, target 88 to 92. CAT 24, was 18", "Call today"]], ["Mental Health", MOOD, ["16, was 11", "9", "1", "Same-day call by 12:00"]]],
     flag: { level: "URGENT", why: "PHQ-9 item 9 (thoughts of self-harm) scored 1 at the 07:10 check-in.", at: "6 Dec 07:10", by: "Margaret, check-in", holder: "Dr A. Mensah" },
-    mdt: ["Respiratory MDT, Wed 9 Dec", "Shared plan for low mood and breathlessness. Refer to community mental health?", "Dr A. Mensah"], ward: ["Mood and Fatigue, day 1 of 14", "PHQ-9 item 9 scored 1", "Same-day call and safety plan, Dr A. Mensah"],
+    ward: ["Mood and Fatigue, day 1 of 14", "PHQ-9 item 9 scored 1", "Same-day call and safety plan, Dr A. Mensah"],
     work: [w("Call Margaret today: item 9 scored 1. Agree a safety plan", "MENTAL_HEALTH_PRACTITIONER", "respiratory", 4, true)] },
   { ref: "SYN-0018", rows: [["Cardiovascular", KEY, ["Weight +2.1 kg in 3 days", "Reweigh 10:00"]], ["Frailty and Falls", KEY, ["2 falls in 30 days, 4 bed exits a night", "Falls review Thursday"]], ["Medicines", MEDS, ["Titration", "Bisoprolol step 3 of 4, weight rising", "Friday"]]],
     flag: { level: "REVIEW", why: "Weight up 2.1 kg in 3 days from dry weight.", at: "6 Dec 05:50", by: "Ellen, home scales", holder: "M. Evans RN" },
-    mdt: ["Cardiovascular MDT, Fri 11 Dec", "Re-sign the plan. Should the weight rule be 2 kg in 3 days?", "Plan review due"], ward: ["Heart Failure and Fluid, day 1 of 10", "+2.1 kg in 3 days, diuretic increased", "Morning weight and call, Virtual Nurse"],
+    ward: ["Heart Failure and Fluid, day 1 of 10", "+2.1 kg in 3 days, diuretic increased", "Morning weight and call, Virtual Nurse"],
     work: [w("Weight recheck and fluid call", "SPECIALIST_NURSE", "cardiovascular", 2), w("Bisoprolol titration review", "IP_PHARMACIST", "cardiovascular", 96), w("Sign escalation plan version 4", "PATHWAY_LEAD", "cardiovascular", 98)] },
   { ref: "SYN-0004", rows: [["Frailty and Falls", KEY, ["Bed sensor offline since 05:10", "Device check 08:00"]]], flag: { level: "NO_DATA", why: "Bed sensor offline. No reading for 2 h 30 min.", at: "6 Dec 05:10", by: "Dozee, under the mattress", holder: "A. Reid RN" },
     work: [w("Device check and call note", "VIRTUAL_HUB_NURSE", "frailty-falls", 1), w("Replace the bed sensor", "HEALTHCARE_ASSISTANT", "frailty-falls", 5)] },
@@ -218,7 +243,7 @@ const OTHERS: Case[] = [
     work: [w("Mask refit: large leak, CPAP on 2 of 7 nights", "SPECIALIST_NURSE", "respiratory", 72)] },
   { ref: "SYN-0007", rows: [["Neurorehabilitation", NEURO, ["90 of 90", "1 of 2 on track", "10-metre walk 0.55 to 0.58 m/s", "PT 11:30, blood pressure first"]], ["Medicines", MEDS, ["Medicines call", "9 medicines, fortnightly", "11 Dec"]]],
     flag: { level: "NO_DATA", why: "No blood pressure reading for 3 days. One is needed before therapy.", at: "6 Dec 07:00", by: "VTX, as in the prototype", holder: "Virtual Nurse hub" },
-    mdt: ["Neurorehabilitation MDT, Thu 10 Dec", "Re-sign the escalation plan. Should a blood pressure reading be required before each PT session?", "Plan review due"], ward: ["Infection, day 5 of 7", "UTI treated, antibiotics complete", "Stepped down, back to the pathway"],
+    ward: ["Infection, day 5 of 7", "UTI treated, antibiotics complete", "Stepped down, back to the pathway"],
     work: [w("Remind Joan to take her blood pressure before PT", "VIRTUAL_HUB_NURSE", "neurorehab", 3), w("Welfare check and blood pressure reading, directed by A. Reid RN", "HEALTHCARE_ASSISTANT", "neurorehab", 3), w("Medicines call", "IP_PHARMACIST", "neurorehab", 120)] },
   { ref: "SYN-0021", rows: [["Neurorehabilitation", NEURO, ["60 of 135", "0 of 2 on track", "Fall last night", "PT on hold until the falls review"]], ["Frailty and Falls", KEY, ["Fall 21:30 last night, no injury", "Falls review today 14:00"]]],
     flag: { level: "REVIEW", why: "Fell at 21:30 last night, no injury. Physiotherapy is on hold.", at: "5 Dec 21:30", by: "Ruth's family", holder: "J. Patel RN" }, work: [w("Review the fall with Ruth and family before PT restarts", "SPECIALIST_NURSE", "neurorehab", 6)] },
@@ -230,6 +255,7 @@ const OTHERS: Case[] = [
   { ref: "SYN-0026", rows: [["Perioperative", KEY, ["Temperature 37.1, eating and drinking", "Discharge review Thursday"]]] },
   { ref: "SYN-0027", rows: [["Cardiovascular", KEY, ["Titration step 3 of 4, blood pressure 118/70", "Bloods Friday"]]], ward: ["Heart Failure and Fluid, day 6 of 10", "Weight back to dry for 72 h", "Step down to the Cardiovascular pathway, Dr P. Mehta"] },
   { ref: "SYN-0028", rows: [["Metabolic and Renal", KEY, ["Glucose sensor: no data for 9 h", "Call today"]]], flag: { level: "NO_DATA", why: "Glucose sensor has sent nothing for 9 hours.", at: "5 Dec 22:30", by: "Glucose sensor", holder: "Virtual Nurse hub" }, work: [w("Call Imran: glucose sensor has sent nothing for 9 h", "VIRTUAL_HUB_NURSE", "metabolic-renal", 2)] },
+  { ref: "SYN-0033", rows: [["Neurorehabilitation", KEY, ["Starting recoveriX", "Set-up and calibration, then session 1"]]] },
   { ref: "SYN-0029", rows: [["Frailty and Falls", KEY, ["No falls, Timed Up and Go 13 s", "Visit 14 Dec"]]] },
   { ref: "SYN-0030", rows: [["Musculoskeletal", KEY, ["Oxford Knee 24 to 31, exercises 5 of 7 days", "PT review Tuesday"]]] },
   { ref: "SYN-0031", rows: [["Musculoskeletal", KEY, ["Pain 8/10, was 5. MSK-HQ down 6", "Call today"]], ["Mental Health", MOOD, ["7", "15, was 9", "0", "Review within 7 days"]]], flag: { level: "REVIEW", why: "Anxiety score (GAD-7) 15, up from 9. Pain 8/10, up from 5.", at: "6 Dec 07:15", by: "Sam, check-in", holder: "Dr A. Mensah" },
@@ -242,7 +268,6 @@ const recordFor = (c: Case): PatientRecord => ({
   facts: [], trend: null, examplePlan: null,
   tabs: { readings: [
     ...c.rows.map(([pathway, columns, values]) => table(pathway, columns, [values])),
-    ...(c.mdt ? [table("On an MDT agenda", ["Meeting", "Question", "Raised by"], [c.mdt])] : []),
     ...(c.ward ? [table("Monitoring ward", ["Ward", "Why", "Next"], [c.ward])] : []),
   ] },
   episodes: c.flag ? [{ episodeRef: `EP-${c.ref}`, title: c.flag.why, outcome: null, steps: [{ atUtc: c.flag.at, what: c.flag.why, by: c.flag.by, holder: c.flag.holder }], planned: (c.work ?? []).map(({ title, role }) => ({ title, role })) }] : [],
@@ -280,4 +305,45 @@ export async function loadDemoRecords(db: Db, setUp: StaffUser, coord: StaffUser
     await add("SYN-0017", "EP-SYN-0017-BLOODS", w("Blood sample: U&E, eGFR, directed by J. Patel RN", "HEALTHCARE_ASSISTANT", "cardiovascular", 97));
     for (const c of OTHERS) for (const x of c.work ?? []) await add(c.ref, `EP-${c.ref}`, x);
   });
+}
+
+/** Leads and stages. The prototype names the ward leads. It gives a stage only for Arthur and counts for the rest, so the others' stages are made up. */
+const WARD_LEADS: Record<Ward, string> = { infection: "Dr K. Rao", "heart-failure": "Dr P. Mehta", arrhythmia: "Dr P. Mehta", mood: "Dr A. Mensah" };
+const STAGE: [ref: string, stage: Stage, note: string][] = [
+  ["SYN-0017", "ACTIVE", "Week 8 of 12. Mid-point review done on 25 Nov."], ["SYN-0007", "MID_POINT", "Mid-point review due."], ["SYN-0019", "STEP_DOWN", "Goals on track, outcome measures next."],
+  ["SYN-0021", "ACTIVE", "Therapy under way."], ["SYN-0022", "ACTIVE", "Therapy under way."], ["SYN-0023", "ACTIVE", "Therapy under way."], ["SYN-0024", "ACTIVE", "Therapy under way."],
+];
+
+/** Runs once, also over a demo saved by an earlier version: the worklist lines, ward stays and cycle stages. */
+export async function loadDemoCaseload(db: Db, setUp: StaffUser, orgId: string, now: Date): Promise<void> {
+  if ((await db.query("SELECT 1 FROM mdt_cycle_stages WHERE org_id=$1 LIMIT 1", [orgId])).length) return;
+  await db.tx(async (q) => {
+    const arthur = (await recordsOf(q, orgId, "SYN-0017")).get("SYN-0017")!;
+    const began = arthur.episodes.find((e) => e.episodeRef === E3)!.steps[0]!.atUtc;
+    const days = Math.round((Date.parse(began) - Date.parse(instant("6 Dec 02:10", 0))) / DAY);
+    if (!arthur.worklist) await saveRecord(q, setUp, orgId, "SYN-0017", { ...arthur, worklist: shiftAll(ARTHUR.worklist!, days) }, now);
+    for (const [patientRef, stage, note] of STAGE) await recordStage(q, setUp, orgId, { patientRef, pathway: "neurorehab", stage, note: shiftDates(note, days), startedOn: patientRef === "SYN-0017" ? new Date(Date.UTC(2026, 9, 14) + days * DAY) : null }, now);
+    for (const c of OTHERS) {
+      const [, name, day] = /^(.*), day (\d+) of \d+$/.exec(c.ward?.[0] ?? "") ?? [];
+      if (!name) continue;
+      const ward = (Object.keys(WARDS) as Ward[]).find((k) => WARDS[k].label === name)!, from = PATHWAY_IDS.find((k) => PATHWAYS[k] === c.rows[0]![0])!, stayRef = `EP-${c.ref}-WARD`;
+      await admitToWard(q, { system: "Prototype record" }, orgId, c.ref, stayRef, { ward, from, lead: WARD_LEADS[ward], why: c.ward![1]! }, now, new Date(now.getTime() - (Number(day) - 1) * DAY - 3_600_000));
+      if (c.ward![2]!.startsWith("Stepped down")) await recordStepDown(q, { system: WARD_LEADS[ward] }, orgId, { patientRef: c.ref, stayRef, from }, "NEWS2 0. Back to usual cognition, family agree.", now);
+    }
+  });
+}
+
+/** Runs once over a demo saved by an earlier version: the checks against the draft protocols. */
+export async function loadDemoChecks(db: Db, setUp: StaffUser, orgId: string, now: Date): Promise<void> {
+  const arthur = (await recordsOf(db, orgId, "SYN-0017")).get("SYN-0017");
+  const began = arthur?.episodes.find((e) => e.episodeRef === E3)?.steps[0]?.atUtc;
+  if (!arthur || !began || arthur.checks) return;
+  const days = Math.round((Date.parse(began) - Date.parse(instant("6 Dec 02:10", 0))) / DAY);
+  await db.tx((q) => saveRecord(q, setUp, orgId, "SYN-0017", { ...arthur, checks: shiftAll(ARTHUR.checks!, days) }, now));
+}
+
+/** A patient who joined the demo after the store was made. His card needs a reference that is in use. */
+export async function loadDemoNewcomer(db: Db, setUp: StaffUser, orgId: string, now: Date): Promise<void> {
+  const c = OTHERS.find((x) => x.ref === "SYN-0033")!;
+  if (!(await recordsOf(db, orgId, c.ref)).size) await db.tx((q) => saveRecord(q, setUp, orgId, c.ref, recordFor(c), now));
 }

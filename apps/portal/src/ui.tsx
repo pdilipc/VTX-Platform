@@ -1,11 +1,17 @@
-import { useCallback, useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { get } from "./api";
 
 export function useGet<T>(path: string) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const reload = useCallback(() => get<T>(path).then((d) => { setData(d); setError(null); }, (e: Error) => setError(e.message)), [path]);
-  useEffect(() => { setData(null); void reload(); }, [reload]);
+  // A reload started before the address changed reads the new address, and a late answer for the old one is dropped.
+  const now = useRef(path);
+  now.current = path;
+  const reload = useCallback(() => {
+    const asked = now.current, mine = () => now.current === asked;
+    return get<T>(asked).then((d) => { if (mine()) { setData(d); setError(null); } }, (e: Error) => { if (mine()) setError(e.message); });
+  }, []);
+  useEffect(() => { setData(null); void reload(); }, [path, reload]);
   return { data, error, reload };
 }
 

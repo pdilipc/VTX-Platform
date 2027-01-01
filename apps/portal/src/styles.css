@@ -5,10 +5,10 @@
 /* Values live in packages/ui/src/tokens.css. Status colours are for clinical alert tiers and review state only. */
 @theme {
   --color-plum-900: #24262B;
-  --color-plum-700: #8B0059;
-  --color-plum-600: #AE0070;
-  --color-plum-300: #E3A5C8;
-  --color-plum-50: #FBF1F6;
+  --color-plum-700: #300A1F;
+  --color-plum-600: #4A1030;
+  --color-plum-300: #C9B6C0;
+  --color-plum-50: #F7EEF3;
   --color-plum-25: #F6F7F8;
   --color-line: #DFE1E5;
   --color-ink: #24262B;

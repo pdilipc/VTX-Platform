@@ -2,41 +2,43 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { LoopView, NextHolder, PatientPage as Page } from "@vtx/mod-01-mdt";
 import {
-  BLOOD_BANDS, BLOOD_TESTS, CONFIRM, DEVICES, DISMISS_REASONS, GP_OUTCOMES, news2, NEWS2_LABELS, OUTCOMES, PHASES, STATION_IDS, STATIONS, vitalLine,
-  type ActKind, type Bloods, type BloodTest, type Device, type DismissReason, type LoopPlan, type Station, type Vitals,
+  BLOOD_BANDS, BLOOD_TESTS, CALM_REASONS, CONFIRM, DEVICES, DISMISS_REASONS, GP_OUTCOMES, news2, NEWS2_LABELS, OUTCOMES, PHASES, STATION_IDS, STATIONS, vitalLine,
+  type ActKind, type Bloods, type BloodTest, type CalmReason, type Device, type DismissReason, type LoopPlan, type Station, type Vitals,
 } from "@vtx/mod-01-mdt/loop-model";
 import { noAllergy } from "@vtx/mod-01-mdt/patient-card";
-import { post } from "../api";
+import { atHome, HOME_TEXT, RED_FLAG_NOTE, sbarDraft } from "@vtx/mod-01-mdt/walkthrough";
+import { demoSignIn, post } from "../api";
 import { Button, Card, Chip } from "../ui";
+import { walking } from "./Walkthrough";
 import { Field, field, NoteForm, ukTime, type useAction } from "./shared";
 
 type Act = ReturnType<typeof useAction>;
 type Send = (kind: ActKind, body: object) => void;
-interface StepProps { v: LoopView; d: Page; send: Send; busy: boolean; onTab: (t: "plan" | "medicines") => void }
+interface StepProps { v: LoopView; d: Page; send: Send; busy: boolean; onTab: (t: "plan" | "medicines" | "session") => void }
 
-const link = "text-plum-600 underline underline-offset-2";
-const clock = (iso: string) => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" }).format(new Date(iso));
+export const link = "text-plum-600 underline underline-offset-2";
+export const clock = (iso: string) => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" }).format(new Date(iso));
 /** Value for a date and time box, which works in this computer's time. */
 const local = (hours: number) => { const t = new Date(Date.now() + hours * 3_600_000); return new Date(t.getTime() - t.getTimezoneOffset() * 60_000).toISOString().slice(0, 16); };
 const ago = (iso: string) => { const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000)); return m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 1440)} days`; };
 
 /** Sign-in as the next person. The server offers the name only for a made-up example, and accepts it only on a demo. */
 export const DemoNext = ({ next }: { next: NextHolder }) => next.demoUserId ? (
-  <Button onClick={() => void post("/auth/dev-sign-in", { userId: next.demoUserId }).then(() => window.location.reload())}>Demo: carry on as {next.name}</Button>
+  <Button onClick={() => void demoSignIn(next.demoUserId!).then((show) => show())}>Demo: carry on as {next.name}</Button>
 ) : null;
 
 // The ring ------------------------------------------------------------------
 
-const at = (i: number, r: number) => { const a = (i / STATION_IDS.length) * 2 * Math.PI - Math.PI / 2; return [130 + r * Math.cos(a), 112 + r * Math.sin(a)] as const; };
-const arc = (i: number) => { const [x, y] = at(i, 78), [X, Y] = at(i + 1, 78); return `M${x} ${y}A78 78 0 0 1 ${X} ${Y}`; };
+export const at = (i: number, r: number, of = 8) => { const a = (i / of) * 2 * Math.PI - Math.PI / 2; return [130 + r * Math.cos(a), 112 + r * Math.sin(a)] as const; };
+export const arc = (i: number, of = 8) => { const [x, y] = at(i, 78, of), [X, Y] = at(i + 1, 78, of); return `M${x} ${y}A78 78 0 0 1 ${X} ${Y}`; };
 const STATE_WORD = { DONE: "done", NOW: "now", TODO: "not started", SKIPPED: "not needed" } as const;
 
-function Ring({ v, picked, onPick }: { v: LoopView; picked: Station | null; onPick: (s: Station | null) => void }) {
+function Ring({ v, left, picked, onPick }: { v: LoopView; /** The ward stay from this alert has ended. */ left: boolean; picked: Station | null; onPick: (s: Station | null) => void }) {
   const state = (i: number) => v.stations[i % 8]!.state;
   const step = v.stations.findIndex((s) => s.state === "NOW") + 1;
-  const closed = v.phase === "CLOSED", plan = closed ? v.plan : null;
+  const closed = v.phase === "CLOSED", plan = closed && !left ? v.plan : null;
   const day = plan ? Math.min(plan.days, Math.floor((Date.now() - new Date(v.stations[7]!.atUtc!).getTime()) / 86_400_000) + 1) : 0;
-  const centre = !closed ? [`Step ${step} of 8`, `since ${clock(v.signal.sinceUtc)}`] : [OUTCOMES[v.outcome!].centre, ...(plan ? [`Day ${day} of up to ${plan.days}`, plan.review] : ["Loop closed"])];
+  const centre = !closed ? [`Step ${step} of 8`, `since ${clock(v.signal.sinceUtc)}`] : [left ? "Back on pathway" : OUTCOMES[v.outcome!].centre, ...(plan ? [`Day ${day} of up to ${plan.days}`, plan.review] : ["Loop closed"])];
   const round = 2 * Math.PI * 52;
   return (
     <div className="flex flex-col items-center">
@@ -99,8 +101,8 @@ function Messages({ v, d, act, picked, onPick }: { v: LoopView; d: Page; act: Ac
 
 // Small parts of the forms --------------------------------------------------
 
-const Small = ({ children }: { children: ReactNode }) => <p className="text-xs font-medium text-soft">{children}</p>;
-function Choice<T extends string>({ legend, options, value, onChange }: { legend: string; options: { id: T; title: string; sub?: string }[]; value: T | null; onChange: (v: T) => void }) {
+export const Small = ({ children }: { children: ReactNode }) => <p className="text-xs font-medium text-soft">{children}</p>;
+export function Choice<T extends string>({ legend, options, value, onChange }: { legend: string; options: { id: T; title: string; sub?: string }[]; value: T | null; onChange: (v: T) => void }) {
   return (
     <fieldset><legend className="text-sm font-medium">{legend}</legend>
       <div className="mt-1 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{options.map((o) => (
@@ -111,20 +113,22 @@ function Choice<T extends string>({ legend, options, value, onChange }: { legend
     </fieldset>
   );
 }
-const Confirm = ({ legend, items, value, onChange }: { legend: string; items: readonly string[]; value: string[]; onChange: (v: string[]) => void }) => (
+export const Confirm = ({ legend, items, value, onChange }: { legend: string; items: readonly string[]; value: string[]; onChange: (v: string[]) => void }) => (
   <fieldset className="text-sm"><legend className="font-medium">{legend}</legend>{items.map((x) => <label key={x} className="flex min-h-11 items-center gap-2"><input type="checkbox" className="size-4 shrink-0 accent-plum-600" checked={value.includes(x)} onChange={(e) => onChange(e.target.checked ? [...value, x] : value.filter((y) => y !== x))} />{x}</label>)}</fieldset>
 );
-const Area = ({ label, value, onChange, rows = 3 }: { label: string; value: string; onChange: (v: string) => void; rows?: number }) => <Field label={label}><textarea rows={rows} maxLength={2000} className={`${field} py-2`} value={value} onChange={(e) => onChange(e.target.value)} /></Field>;
+export const Area = ({ label, value, onChange, rows = 3 }: { label: string; value: string; onChange: (v: string) => void; rows?: number }) => <Field label={label}><textarea rows={rows} maxLength={2000} className={`${field} py-2`} value={value} onChange={(e) => onChange(e.target.value)} /></Field>;
 const Due = ({ label, value, onChange, hours }: { label: string; value: string; onChange: (v: string) => void; hours: number[] }) => (
   <div><Field label={label}><input type="datetime-local" className={field} value={value} onChange={(e) => onChange(e.target.value)} /></Field>
     <div className="mt-2 flex flex-wrap gap-2">{hours.map((h) => <button key={h} type="button" onClick={() => onChange(local(h))} className="min-h-7 rounded-full border border-line px-3 text-xs">In {h} h</button>)}</div></div>
 );
 /** The main action, and what is still missing before it can be pressed. */
-const Go = ({ label, missing, busy, example, children }: { label: string; missing: string | null | false; busy: boolean; example?: (() => void) | false | null; children?: ReactNode }) => (
-  <div className="flex flex-wrap items-center gap-3"><Button kind="primary" type="submit" disabled={busy || !!missing}>{label}</Button>{children}{missing && <span className="text-sm text-warn">{missing}</span>}
-    {example && <Button className="ml-auto" onClick={example}>Fill in the example</Button>}</div>
-);
-const Form = ({ onSubmit, children }: { onSubmit: () => void; children: ReactNode }) => <form noValidate className="mt-4 space-y-4" onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>{children}</form>;
+export function Go({ label, missing, busy, example, children }: { label: string; missing: string | null | false; busy: boolean; example?: (() => void) | false | null; children?: ReactNode }) {
+  // In a walk-through the form opens filled in, so people see what each person would send.
+  useEffect(() => { if (example && walking()) example(); }, []);
+  return <div className="flex flex-wrap items-center gap-3"><Button kind="primary" type="submit" disabled={busy || !!missing}>{label}</Button>{children}{missing && <span className="text-sm text-warn">{missing}</span>}
+    {example && <Button className="ml-auto" onClick={example}>Fill in the example</Button>}</div>;
+}
+export const Form = ({ onSubmit, children }: { onSubmit: () => void; children: ReactNode }) => <form noValidate className="mt-4 space-y-4" onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>{children}</form>;
 
 const Checks = ({ plan, d, v }: { plan: LoopPlan; d?: Page; v?: LoopView }) => (
   <ul className="divide-y divide-line text-sm">{plan.checks.map((c) => {
@@ -136,8 +140,9 @@ const Checks = ({ plan, d, v }: { plan: LoopPlan; d?: Page; v?: LoopView }) => (
 // The eight steps -----------------------------------------------------------
 
 function Decide({ send, busy, onTab }: StepProps) {
-  const [dismissing, setDismissing] = useState(false);
-  const [reason, setReason] = useState<DismissReason | null>(null);
+  const falseAlarm = walking() === "DISMISSED";
+  const [dismissing, setDismissing] = useState(falseAlarm);
+  const [reason, setReason] = useState<DismissReason | null>(falseAlarm ? "ARTEFACT" : null);
   const [note, setNote] = useState("");
   const needsNote = !!reason && DISMISS_REASONS[reason].note && !note.trim();
   const go = (decision: string) => send("DECIDE", { decision, reason: null, note: "" });
@@ -182,23 +187,21 @@ const Asked = ({ v }: { v: LoopView }) => v.asked.note || v.asked.devices.length
 
 const NUMBERS = { rr: "Breathing rate (/min)", spo2: "SpO2 (%)", pulse: "Pulse (bpm)", systolic: "Blood pressure, upper", diastolic: "Blood pressure, lower", temperature: "Temperature (°C)" } as const;
 type NumberKey = keyof typeof NUMBERS;
-const Num = ({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) => <Field label={label}><input inputMode="decimal" className={field} value={value} onChange={(e) => onChange(e.target.value.replace(",", "."))} /></Field>;
-const isNumber = (s: string) => /^\d+(\.\d+)?$/.test(s.trim());
+export const Num = ({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) => <Field label={label}><input inputMode="decimal" className={field} value={value} onChange={(e) => onChange(e.target.value.replace(",", "."))} /></Field>;
+export const isNumber = (s: string) => /^\d+(\.\d+)?$/.test(s.trim());
 
-function SpotCheck({ v, send, busy }: StepProps) {
-  const ex = v.signal.example, keys = Object.keys(NUMBERS) as NumberKey[];
+/** The boxes for a full set of observations, and the NEWS2 they give. */
+function useVitals() {
+  const keys = Object.keys(NUMBERS) as NumberKey[];
   const [n, setN] = useState<Record<NumberKey, string>>({ rr: "", spo2: "", pulse: "", systolic: "", diastolic: "", temperature: "" });
   const [oxygen, setOxygen] = useState<"air" | "oxygen" | "">("");
   const [aware, setAware] = useState<Vitals["consciousness"] | "">("");
   const [scale, setScale] = useState<1 | 2>(1);
-  const [results, setResults] = useState<Partial<Record<Device, string>>>({});
-  const [confirmed, setConfirmed] = useState<string[]>([]);
-  const [note, setNote] = useState("");
   const vitals: Vitals | null = keys.every((k) => isNumber(n[k])) && oxygen && aware
     ? { ...(Object.fromEntries(keys.map((k) => [k, Number(n[k])])) as Record<NumberKey, number>), spo2Scale: scale, oxygen: oxygen === "oxygen", consciousness: aware } : null;
   const score = vitals && news2(vitals);
-  return <><Asked v={v} />
-    <Form onSubmit={() => send("CHECK", { vitals, deviceResults: results, confirmed, note })}>
+  const fill = (x: Vitals) => { setN(Object.fromEntries(keys.map((k) => [k, String(x[k])])) as Record<NumberKey, string>); setOxygen(x.oxygen ? "oxygen" : "air"); setAware(x.consciousness); setScale(x.spo2Scale); };
+  return { vitals, fill, boxes: <>
       <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
         {keys.map((k) => <Num key={k} label={NUMBERS[k]} value={n[k]} onChange={(x) => setN({ ...n, [k]: x })} />)}
         <Field label="Breathing"><select className={field} value={oxygen} onChange={(e) => setOxygen(e.target.value as typeof oxygen)}><option value="">Choose…</option><option value="air">Air</option><option value="oxygen">Oxygen</option></select></Field>
@@ -206,12 +209,23 @@ function SpotCheck({ v, send, busy }: StepProps) {
         <Field label="SpO2 scale"><select className={field} value={scale} onChange={(e) => setScale(Number(e.target.value) as 1 | 2)}><option value={1}>Scale 1 (usual)</option><option value={2}>Scale 2 (prescribed 88 to 92% target)</option></select></Field>
       </div>
       {score && <div aria-live="polite" className="rounded-lg border border-line p-3 text-sm"><b className="font-semibold">NEWS2 {score.total}, {score.band.toLowerCase()}</b><p className="text-soft">{Object.entries(score.parts).filter(([, p]) => p > 0).map(([k, p]) => `${NEWS2_LABELS[k as keyof typeof NEWS2_LABELS]} ${p}`).join(", ") || "Every part scores 0"}</p></div>}
+    </> };
+}
+
+function SpotCheck({ v, send, busy }: StepProps) {
+  const ex = v.signal.example, { vitals, fill, boxes } = useVitals();
+  const [results, setResults] = useState<Partial<Record<Device, string>>>({});
+  const [confirmed, setConfirmed] = useState<string[]>([]);
+  const [note, setNote] = useState("");
+  return <><Asked v={v} />
+    <Form onSubmit={() => send("CHECK", { vitals, deviceResults: results, confirmed, note })}>
+      {boxes}
       <div className="grid gap-4 md:grid-cols-2">{v.asked.devices.map((k) => <Field key={k} label={`${DEVICES[k].label}: result`}><input maxLength={500} className={field} value={results[k] ?? ""} onChange={(e) => setResults({ ...results, [k]: e.target.value })} /></Field>)}</div>
       <Area label="What you saw" value={note} onChange={setNote} />
       <Confirm legend="Before you send" items={CONFIRM.CHECK} value={confirmed} onChange={setConfirmed} />
       <Go label="Send to the nurse" busy={busy} missing={!vitals ? "Enter every reading" : confirmed.length < CONFIRM.CHECK.length && "Confirm both checks"} example={ex && (() => {
-        setN(Object.fromEntries(keys.map((k) => [k, String(ex.vitals[k])])) as Record<NumberKey, string>); setOxygen(ex.vitals.oxygen ? "oxygen" : "air"); setAware(ex.vitals.consciousness); setScale(ex.vitals.spo2Scale);
-        setResults(Object.fromEntries(v.asked.devices.map((k) => [k, ex.deviceResults[k] ?? ""]))); setNote(ex.visitNote);
+        fill(ex.vitals);
+        setResults(Object.fromEntries(v.asked.devices.map((k) => [k, ex.deviceResults[k] ?? ""]))); setNote(ex.visitNote); if (walking()) setConfirmed([...CONFIRM.CHECK]);
       })} />
     </Form></>;
 }
@@ -241,17 +255,13 @@ function BloodsStep({ v, send, busy }: StepProps) {
       <p className="text-xs text-soft">You choose this. VTX does not judge the results, because the limits are not confirmed by the clinical lead yet.</p>
       <Area label="Note for the nurse" rows={2} value={note} onChange={setNote} />
       <Confirm legend="Before you send" items={CONFIRM.BLOODS} value={confirmed} onChange={setConfirmed} />
-      <Go label="Send results to the nurse" busy={busy} missing={missing} example={ex && (() => { setB(Object.fromEntries(tests.map((k) => [k, ex.bloods[k] === null ? "" : String(ex.bloods[k])]))); setBand(ex.band); setNote(ex.bloodsResultNote); })} />
+      <Go label="Send results to the nurse" busy={busy} missing={missing} example={ex && (() => { setB(Object.fromEntries(tests.map((k) => [k, ex.bloods[k] === null ? "" : String(ex.bloods[k])]))); setBand(ex.band); setNote(ex.bloodsResultNote); if (walking()) setConfirmed([...CONFIRM.BLOODS]); })} />
     </Form></>;
 }
 
 function Sbar({ v, d, send, busy }: StepProps) {
-  const ex = v.signal.example, c = v.check, bloods = v.steps.find((s) => s.what.startsWith("Bloods: "));
-  const [f, set] = useState(() => ({
-    situation: `${v.signal.title} since ${clock(v.signal.sinceUtc)}.${c ? ` Home check: NEWS2 ${news2(c.vitals).total}. ${vitalLine(c.vitals)}.` : ""}`,
-    background: [v.signal.background, d.card && (noAllergy(d.card) ? "No known allergies." : `Allergy: ${d.card.allergies}.`), d.card?.respect && `ReSPECT: ${d.card.respect}.`].filter(Boolean).join(" "),
-    assessment: bloods ? `${bloods.what}. ${bloods.detail}.` : "", recommendation: "",
-  }));
+  const ex = v.signal.example, draft = sbarDraft(v, d.card);
+  const [f, set] = useState(draft);
   const [by, setBy] = useState("");
   const [admit, setAdmit] = useState(false);
   const on = (k: keyof typeof f) => (x: string) => set({ ...f, [k]: x });
@@ -261,7 +271,7 @@ function Sbar({ v, d, send, busy }: StepProps) {
       <Area label="Situation" value={f.situation} onChange={on("situation")} /><Area label="Background" value={f.background} onChange={on("background")} /><Area label="Assessment" value={f.assessment} onChange={on("assessment")} /><Area label="Recommendation: what you would like to happen" value={f.recommendation} onChange={on("recommendation")} />
       <Due label="Reply needed by" value={by} onChange={setBy} hours={[1, 2]} />
       {v.signal.plans.WARD && <label className="flex items-start gap-3 rounded-lg border border-line p-3 text-sm"><input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-plum-600" checked={admit} onChange={(e) => setAdmit(e.target.checked)} /><span><b className="font-semibold">Admit to the Infection monitoring ward now</b><span className="block text-soft">The patient stays at home. The GP confirms or changes this.</span></span></label>}
-      <Go label={admit ? "Admit and send SBAR" : "Send SBAR"} busy={busy} missing={Object.values(f).some((x) => !x.trim()) ? "Fill in all four parts" : !by && "Choose when you need a reply"} example={ex && (() => { set({ ...f, assessment: `${ex.assessment} ${bloods ? `${bloods.what}. ${bloods.detail}.` : ""}`.trim(), recommendation: ex.recommendation }); setBy(local(1)); setAdmit(true); })} />
+      <Go label={admit ? "Admit and send SBAR" : "Send SBAR"} busy={busy} missing={Object.values(f).some((x) => !x.trim()) ? "Fill in all four parts" : !by && "Choose when you need a reply"} example={ex && (() => { set({ ...f, assessment: `${ex.assessment} ${draft.assessment}`.trim(), recommendation: atHome(walking()) ? HOME_TEXT.recommendation : ex.recommendation }); setBy(local(1)); setAdmit(!atHome(walking())); })} />
     </Form>
   );
 }
@@ -283,7 +293,7 @@ function Gp({ v, send, busy }: StepProps) {
       <Choice legend="Is there a new medicine?" options={[{ id: "yes", title: "Yes", sub: "The pharmacist checks it before the first dose" }, { id: "no", title: "No", sub: "Goes straight back to the nurse" }]} value={medicine} onChange={setMedicine} />
       <Area label="Plan for the nurse" value={note} onChange={setNote} />
       <p className="text-xs text-soft">Prescribe in your usual system. VTX records the decision and does not send a prescription.</p>
-      <Go label={outcome === "HOSPITAL" ? "Arrange hospital assessment" : "Approve the plan"} busy={busy} missing={!outcome ? "Choose a decision" : !medicine ? "Say if there is a new medicine" : !note.trim() && "Write the plan"} example={ex && (() => { setOutcome("WARD"); setMedicine("yes"); setNote(ex.gpNote); })} />
+      <Go label={outcome === "HOSPITAL" ? "Arrange hospital assessment" : "Approve the plan"} busy={busy} missing={!outcome ? "Choose a decision" : !medicine ? "Say if there is a new medicine" : !note.trim() && "Write the plan"} example={ex && (() => { const home = atHome(walking()); setOutcome(home ? "HOME" : "WARD"); setMedicine("yes"); setNote(home ? HOME_TEXT.gpNote : ex.gpNote); })} />
     </Form></>;
 }
 
@@ -297,7 +307,7 @@ function Pharmacy({ v, d, send, busy, onTab }: StepProps) {
     <Form onSubmit={() => send("PHARMACY", { confirmed, note })}>
       <Confirm legend="Before the first dose" items={CONFIRM.PHARMACY} value={confirmed} onChange={setConfirmed} />
       <Area label="Note for the nurse" rows={2} value={note} onChange={setNote} />
-      <Go label="Send check to the nurse" busy={busy} missing={confirmed.length < CONFIRM.PHARMACY.length && "Confirm every check"} example={v.signal.example && (() => setNote(v.signal.example!.pharmacyNote))} />
+      <Go label="Send check to the nurse" busy={busy} missing={confirmed.length < CONFIRM.PHARMACY.length && "Confirm every check"} example={v.signal.example && (() => { setNote(v.signal.example!.pharmacyNote); if (walking()) setConfirmed([...CONFIRM.PHARMACY]); })} />
     </Form></>;
 }
 
@@ -309,17 +319,48 @@ function Ack({ v, send, busy }: StepProps) {
 
 const STEPS = { DECIDE: Decide, ASSIGN_CHECK: (p: StepProps) => <Assign {...p} bloods={false} />, CHECK: SpotCheck, DECIDE_BLOODS: DecideBloods, BLOODS: BloodsStep, SBAR: Sbar, GP: Gp, PHARMACY: Pharmacy, ACK: Ack };
 
+// Urgent back to Review -----------------------------------------------------
+
+function Calm({ v, send, busy }: { v: LoopView; send: Send; busy: boolean }) {
+  const [open, setOpen] = useState(false), [reason, setReason] = useState<CalmReason | null>(null), [note, setNote] = useState("");
+  const { vitals, fill, boxes } = useVitals(), c = v.calm;
+  if (c) return (
+    <div className="border-t border-line pt-4 text-sm">
+      <h3 className="font-semibold">{c.step === "COSIGN" ? "Waiting for a co-sign" : "Recheck the observations"}</h3>
+      <p className="mt-1">{c.by} asked to go back to Review: {c.reason.toLowerCase()}.{c.note && ` ${c.note}`}</p>
+      <p className="mt-1 text-soft">{c.holder ?? <b className="text-bad">! Nobody can take this</b>}, due {clock(c.dueAtUtc)}{new Date(c.dueAtUtc) < new Date() && <b className="text-bad"> ! Overdue</b>}. {c.step === "COSIGN" ? "It stays Urgent until a doctor signs." : "If the patient still scores, the alert is Urgent again."}</p>
+      {!c.canAct ? c.demoUserId && <div className="mt-3"><DemoNext next={{ name: c.holder, demoUserId: c.demoUserId }} /></div>
+        : c.step === "COSIGN" ? <div className="mt-3 space-y-3"><Area label="Note (needed if you do not sign)" rows={2} value={note} onChange={setNote} /><div className="flex flex-wrap gap-3"><Button kind="primary" disabled={busy} onClick={() => send("COSIGN", { agree: true, note })}>Co-sign: back to Review</Button><Button disabled={busy || !note.trim()} onClick={() => send("COSIGN", { agree: false, note })}>Keep it Urgent</Button></div></div>
+        : <Form onSubmit={() => send("RECHECK", { vitals, note })}>{boxes}<Area label="Note (optional)" rows={2} value={note} onChange={setNote} /><Go label="Record the recheck" busy={busy} missing={!vitals && "Enter every reading"} example={v.signal.example && (() => fill({ ...v.signal.example!.vitals, rr: 20, pulse: 92, temperature: 37.6, spo2: 96 }))} /></Form>}
+    </div>
+  );
+  if (!v.canCalm) return null;
+  const why = reason && CALM_REASONS[reason];
+  return (
+    <div className="border-t border-line pt-2 text-sm">
+      <button type="button" aria-expanded={open} className={`min-h-11 ${link}`} onClick={() => setOpen(!open)}>Move back to Review</button>
+      {open && <Form onSubmit={() => send("CALM", { reason, note })}>
+        <Choice legend="Reason, with evidence newer than the alert" options={(Object.keys(CALM_REASONS) as CalmReason[]).filter((k) => !CALM_REASONS[k].check || v.check).map((id) => ({ id, title: CALM_REASONS[id].label, sub: CALM_REASONS[id].hint }))} value={reason} onChange={setReason} />
+        {!v.check && <p className="text-soft">A repeat reading can be the reason once a spot check is done.</p>}
+        <Area label={why?.note ? "Evidence" : "Note (optional)"} rows={2} value={note} onChange={setNote} />
+        <p className="text-soft">{v.cosign ? "The latest NEWS2 still needs an urgent review, so a doctor has to co-sign. It stays Urgent until then." : "The observations are rechecked within 1 hour. If the patient still scores, the alert is Urgent again."}</p>
+        <Go label={v.cosign ? "Ask for a co-sign" : "Move back to Review"} busy={busy} missing={!why ? "Choose a reason" : why.note && !note.trim() && "Write what the evidence is"} />
+      </Form>}
+    </div>
+  );
+}
+
 // The page part -------------------------------------------------------------
 
 function NextStep(p: StepProps) {
   const { v, send, busy } = p;
-  const [emergency, setEmergency] = useState(false);
+  const [emergency, setEmergency] = useState(walking() === "HOSPITAL" && v.phase === "SBAR");
   if (v.phase === "CLOSED" || !v.holder) return null;
   const phase = PHASES[v.phase], Step = STEPS[v.phase], h = v.holder;
   return (
-    <div className="border-t border-line pt-4">
+    <div id="next-step" className="scroll-mt-4 border-t border-line pt-4">
       <div className="flex flex-wrap items-center gap-3"><h3 className="mr-auto text-sm font-semibold">Next step{!v.canAct && ": waiting for someone else"}</h3>{v.canCall999 && <Button kind="danger" aria-expanded={emergency} onClick={() => setEmergency(!emergency)}>999 called</Button>}</div>
-      {emergency && <NoteForm label="Call 999 by phone first. VTX does not make the call. What was the red flag?" action="Record the 999 call" busy={busy} onClose={() => setEmergency(false)} onSubmit={(note) => send("RED_FLAG", { note })} />}
+      {emergency && <NoteForm label="Call 999 by phone first. VTX does not make the call. What was the red flag?" start={walking() === "HOSPITAL" ? RED_FLAG_NOTE : ""} action="Record the 999 call" busy={busy} onClose={() => setEmergency(false)} onSubmit={(note) => send("RED_FLAG", { note })} />}
       <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-[2fr_1.4fr_1fr]"><div><dt className="text-xs text-soft">What</dt><dd className="font-semibold">{phase.task}</dd></div><div><dt className="text-xs text-soft">Owner</dt><dd>{h.mine ? "You" : h.name ?? <b className="text-bad">! Nobody can take this</b>}{!h.mine && h.name && !h.accepted && <span className="block text-xs text-soft">Not accepted yet</span>}</dd></div><div><dt className="text-xs text-soft">Due</dt><dd>{ukTime(h.dueAtUtc)}{new Date(h.dueAtUtc) < new Date() && <b className="block text-bad">! Overdue</b>}</dd></div></dl>
       {v.canAct ? <Step key={`${v.episodeRef}-${v.seen}`} {...p} /> : <div className="mt-4 space-y-3 text-sm"><p>This page updates when {h.name ?? "someone"} has done it. You can write to them in Team messages.</p>{(v.phase === "GP") && <SbarText v={v} />}<DemoNext next={h} /></div>}
     </div>
@@ -327,7 +368,7 @@ function NextStep(p: StepProps) {
 }
 
 export function CareLoop({ d, act, onSent, onTab }: { d: Page; act: Act; onSent: (next: NextHolder | null) => void; onTab: StepProps["onTab"] }) {
-  const v = d.loop!, s = v.signal, closed = v.phase === "CLOSED";
+  const v = d.loop!, s = v.signal, closed = v.phase === "CLOSED", left = closed && v.outcome === "WARD" && !d.limited && d.stay?.stayRef !== v.episodeRef;
   const [picked, setPicked] = useState<Station | null>(null);
   const send: Send = (kind, body) => void act.run(async () => { const r = await post<{ next: NextHolder | null }>(`/mdt/patients/${encodeURIComponent(d.patientRef)}/loop/${kind}`, { episodeRef: v.episodeRef, seen: v.seen, ...body }); onSent(r.next); });
   const step = { v, d, send, busy: act.busy, onTab };
@@ -338,7 +379,7 @@ export function CareLoop({ d, act, onSent, onTab }: { d: Page; act: Act; onSent:
           <p className="text-sm font-semibold text-soft">{closed ? (v.plan ? "Plan in place" : "Alert closed") : v.limited ? "Your visit" : "Needs action"}</p>
           <div className="mt-1 flex flex-wrap items-center gap-2">{closed ? <Chip tone="ok">✓ {v.plan ? "Managed" : OUTCOMES[v.outcome!].label}</Chip> : v.urgent ? <Chip tone="bad">▲ Urgent</Chip> : <Chip tone="warn">▲ Review</Chip>}<h2 className="text-lg font-semibold">{s.title}</h2></div>
           <p className="mt-1 text-sm text-soft">Since {ukTime(s.sinceUtc)}{!closed && ` · waiting ${ago(s.sinceUtc)}`} · rule {s.rule}</p>
-          {v.admitted && <p className="mt-1 text-sm"><b className="font-semibold">Infection monitoring ward.</b> {v.gp ? "Stays at home." : "Admitted by the nurse. The GP confirms or changes this."}</p>}
+          {v.admitted && <p className="mt-1 text-sm"><b className="font-semibold">Infection monitoring ward.</b> {left ? "The stay has ended. Back on the pathway." : v.gp ? "Stays at home." : "Admitted by the nurse. The GP confirms or changes this."}</p>}
         </div>
         <div><Small>Readings that raised this alert</Small>
           <dl className="mt-1 grid gap-3 sm:grid-cols-3">{s.readings.map((r) => <div key={r.label} className="rounded-lg border border-line px-3 py-2"><dt className="text-xs text-soft">{r.label}</dt><dd><b className="text-2xl font-semibold">{r.value}</b> <span className="text-sm text-soft">{r.unit}</span><span className="block text-xs text-soft">{r.usual}</span></dd></div>)}</dl>
@@ -346,11 +387,12 @@ export function CareLoop({ d, act, onSent, onTab }: { d: Page; act: Act; onSent:
         {closed && v.plan && <div className="border-t border-line pt-4"><h3 className="text-sm font-semibold">Next checks</h3><p className="text-xs text-soft">{v.plan.title}. {v.plan.span}</p><Checks plan={v.plan} d={d} v={v} /></div>}
         {v.steps.length > 0 && <div className="border-t border-line pt-3"><h3 className="text-sm font-semibold">Done so far</h3><ol className="mt-1 text-sm">{v.steps.map((x, i) => <li key={i} className="grid grid-cols-[3rem_minmax(0,1fr)] gap-2 py-1.5"><span className="text-soft">{clock(x.atUtc)}</span><span><b className="font-semibold">✓ {x.what}</b> · {x.by}{x.detail && <span className="block text-soft">{x.detail}</span>}</span></li>)}</ol></div>}
         <NextStep {...step} />
+        <Calm key={`calm-${v.seen}`} v={v} send={send} busy={act.busy} />
         {closed && s.example && <div className="border-t border-line pt-4"><Button disabled={act.busy} onClick={() => void act.run(() => post("/dev/repeat-signal"))}>Demo: start this example again</Button><p className="mt-2 text-xs text-soft">This alert stays on record. The example starts as a new one.</p></div>}
       </Card>
       <Card className="space-y-4">
-        {!v.limited && <Ring v={v} picked={picked} onPick={setPicked} />}
-        {v.gate && <div className="flex flex-wrap items-center gap-x-3 rounded-lg border border-line px-3 py-2 text-sm"><b className="font-semibold">{v.gate.title}</b><Chip tone={v.gate.state === "Decided" ? "ok" : "warn"}>{v.gate.state}</Chip><span className="basis-full text-soft">{v.gate.text}</span></div>}
+        {!v.limited && <Ring v={v} left={left} picked={picked} onPick={setPicked} />}
+        {v.gate && <div className="flex flex-wrap items-center gap-x-3 rounded-lg border border-line px-3 py-2 text-sm"><b className="font-semibold">{v.gate.title}</b><Chip tone={v.gate.state === "Decided" ? "ok" : "warn"}>{v.gate.state}</Chip><span className="basis-full text-soft">{v.gate.text}</span>{v.rehab && <button type="button" className={`min-h-6 ${link}`} onClick={() => onTab("session")}>Open the rehab decision</button>}</div>}
         <div className={v.limited ? "" : "border-t border-line pt-4"}><Messages v={v} d={d} act={act} picked={picked} onPick={setPicked} /></div>
       </Card>
     </div>

@@ -1,5 +1,6 @@
 /** What the patient's record holds outside VTX: readings, medicines, therapy. Stands in for openEHR. No imports with code, so the portal can use it. */
 import type { PatientLevel } from "./patient-card.js";
+import type { ProtocolChecks } from "./protocols-model.js";
 import type { TeamRole } from "./roles.js";
 
 export interface RecordTable { title: string; note?: string; columns: string[]; rows: string[][] }
@@ -20,5 +21,9 @@ export interface PatientRecord {
   trend: { title: string; unit: string; usual: [number, number]; exampleLimit: number; points: { day: string; value: number }[] } | null;
   tabs: Partial<Record<RecordTab, RecordTable[]>>;
   examplePlan: ExamplePlan | null;
+  /** Lines for the worklists of pathways and services, when they are not already among the readings. */
+  worklist?: RecordTable[];
+  /** Against the draft protocols. */
+  checks?: ProtocolChecks;
   episodes: RecordedEpisode[];
 }

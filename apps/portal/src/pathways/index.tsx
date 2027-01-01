@@ -167,7 +167,7 @@ export function Workspace({ pathway, engine, start, label, signed, readOnly = fa
   const next = governance?.next(edited);
   const trace = table && (run?.trace as Record<string, unknown> | undefined)?.[table.id as string];
   const shown = useMemo(() => table && forEditor(table.content as object), [table]);
-  const theme = { token: { colorPrimary: "#AE0070", colorInfo: "#AE0070", colorLink: "#AE0070", fontFamily: "var(--vtx-font)" } };
+  const theme = { token: { colorPrimary: "#4A1030", colorInfo: "#4A1030", colorLink: "#4A1030", fontFamily: "var(--vtx-font)" } };
 
   return (
     <div className={own ? "pw-part" : "pw-work"}>

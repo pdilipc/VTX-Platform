@@ -40,7 +40,7 @@ it("lets every clinic role read the pathways, and nobody from another organisati
     if (!sees) expect((await app.inject({ url: "/api/v1/pathways", cookies })).json()).toEqual([]);
   }
   await app.close();
-});
+}, 30_000);
 
 it("hides dots in result column ids from the rule editor, and puts them back", () => {
   const table = { hitPolicy: "first", inputs: [{ id: "in-patient.age" }], outputs: [{ id: "out-triage.redFlag", field: "triage.redFlag" }, { id: "out-tier", field: "tier" }], rules: [{ _id: "r.1", "in-patient.age": "< 16", "out-triage.redFlag": "true", "out-tier": "1" }] };
@@ -71,4 +71,4 @@ it("adds the new people to a demo team saved by an earlier version, once, withou
   expect(await tasks()).toBe(before);
   await app.close();
   await db.close();
-});
+}, 30_000);

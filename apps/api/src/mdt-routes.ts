@@ -1,11 +1,19 @@
 /** MDT API (MOD-01): team directory, register checks, duty, role queues. */
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import { GovernanceError, permissionsOf, requirePermission, type Db, type Queryable, type StaffUser } from "@vtx/governance";
+import { canReadRules, GovernanceError, liveVersion, permissionsOf, requirePermission, type Db, type Queryable, type StaffUser } from "@vtx/governance";
 import {
   acceptTask, endEpisode, addMember, advanceAlerts, guardrails, listPlans, readBoard, setPlan, assignTask, cancelTask, completeTask, createTask, handBack, listMembers, lockQueues, PATHWAY_IDS, recordCheck,
   REGULATORS, registrationState, routeWaiting, setDuty, TEAM_ROLE_IDS, updateMember, TIER_IDS, addCase, askUrgentReview, decide, readCase, recordAssessment, refreshAdvice, TRACK_IDS, type Answers, type DecisionInput, type Recommender, listPatients, patientNames, readPatient, savePatient, SEXES, CARD_TEXT, type PatientCard, CHECK_CODES, QUALITY_IDS, readMdtList, recordResult, withdrawCase, type CaseInput, type ResultInput, type MemberInput, type PlanInput, type TaskInput,
-  actOnLoop, sendLoopMessage, BLOOD_BANDS, BLOOD_TESTS, DEVICES, DISMISS_REASONS, GP_OUTCOMES, VITAL_RANGES, type ActKind, type LoopAct,
+  acceptBack, readCaseload, setStage, STAGE_IDS, stepDown, type PathwayKey, type Stage,
+  actOnBooking, BOOKING_KINDS, KIT, makeBooking, PLACES, readWeek, SESSION_OPTIONS, type BookingAct, type BookInput,
+  readReports, type ReportDays,
+  actOnWard, admitPatient, readWards, REVIEW_HOW, WARD_IDS, type WardAct,
+  actOnConnection, CONNECTION_IDS, readAccess, readConnections, SETTING_IDS, type ConnectionAct, type ConnectionId,
+  actOnItem, listForMeeting, MEETING_DECISION_IDS, MEETING_PATHWAYS, NEED_IDS, readHub, readMeetings, type ItemAct, type ListInput,
+  actOnRehab, READINESS_RANGES, REHAB_DECISIONS, SESSION_DECISIONS, type RehabAct, type RehabActKind,
+  handOver, actOnLoop, sendLoopMessage, BLOOD_BANDS, BLOOD_TESTS, CALM_REASONS, DEVICES, DISMISS_REASONS, GP_OUTCOMES, VITAL_RANGES, type ActKind, type LoopAct,
 } from "@vtx/mod-01-mdt";
+import { pathways as signedPathways } from "@vtx/mod-02-pathways";
 import type { EhrAdapter } from "@vtx/contracts";
 import type { Session } from "./auth.js";
 
@@ -88,6 +96,13 @@ export function registerMdtRoutes(app: FastifyInstance, d: { db: Db; staff: Staf
     const { user, orgId } = who(req);
     return d.db.tx((q) => acceptTask(q, user, orgId, req.params.id, d.now()));
   });
+  app.post<{ Body: { to: string; items: { taskId: string; note: string }[] } }>(`${base}/handover`, body({
+    to: text(100), items: { type: "array", maxItems: 100, items: { type: "object", additionalProperties: false, required: ["taskId", "note"], properties: { taskId: text(100), note: text() } } },
+  }), async (req) => {
+    const { user, orgId } = who(req);
+    await d.db.tx((q) => handOver(q, user, orgId, req.body.to, req.body.items, d.now()));
+    return { ok: true };
+  });
   for (const [path, run] of [["complete", completeTask], ["hand-back", handBack], ["cancel", cancelTask]] as const) {
     app.post<Id & { Body: { note: string } }>(`${base}/tasks/:id/${path}`, body({ note: text() }), async (req) => {
       const { user, orgId } = who(req);
@@ -149,14 +164,132 @@ export function registerMdtRoutes(app: FastifyInstance, d: { db: Db; staff: Staf
     return { ok: true };
   });
 
+  app.get<{ Querystring: { from?: string; patient?: string } }>(`${base}/week`, { schema: { querystring: { type: "object", additionalProperties: false, properties: { from: { type: "string", format: "date" }, patient: text(60) } } } }, async (req) => {
+    const { user, orgId } = who(req);
+    return readWeek(d.db, user, orgId, { ...(req.query.from ? { from: req.query.from } : {}), ...(req.query.patient ? { patientRef: req.query.patient } : {}) }, d.now());
+  });
+  const slot = { memberId: text(100), startsAt: instant, minutes: { type: "integer", minimum: 1, maximum: 1440 } }, free = { type: "string", maxLength: 2000 };
+  app.post<{ Body: BookInput }>(`${base}/bookings`, body({
+    type: oneOf(Object.keys(BOOKING_KINDS)), patientRef: text(60), pathway: oneOf(PATHWAY_IDS), what: text(200), ...slot, place: oneOf(Object.keys(PLACES)),
+    kit: { type: "array", maxItems: 4, items: oneOf(Object.keys(KIT)) }, taskId: { type: ["string", "null"], maxLength: 100 },
+  }), async (req) => {
+    const { user, orgId } = who(req);
+    return d.db.tx((q) => makeBooking(q, user, orgId, req.body, d.now()));
+  });
+  const onBooking: Record<BookingAct["kind"], Record<string, unknown>> = {
+    MOVE: { ...slot, why: text() }, CANCEL: { why: text() }, DONE: { note: text() },
+    SESSION: { temperature: { type: "number" }, fatigue: { type: "number" }, systolic: { type: "number" }, diastolic: { type: "number" }, confirmed: { type: "array", maxItems: 4, items: text(200) }, decision: oneOf(Object.keys(SESSION_OPTIONS)), minutes: { type: ["number", "null"] }, accuracy: { type: ["number", "null"] }, note: free },
+  };
+  for (const [kind, fields] of Object.entries(onBooking)) app.post<Id & { Body: { seen: number } }>(`${base}/bookings/:id/${kind}`, body({ seen: { type: "integer", minimum: 1 }, ...fields }), async (req) => {
+    const { user, orgId } = who(req), { seen, ...act } = req.body;
+    await d.db.tx((q) => actOnBooking(q, user, orgId, req.params.id, seen, { kind, ...act } as BookingAct, d.now()));
+    return { ok: true };
+  });
+
+  // Administration. Verada Health runs the platform for its one tenant so far, so its staff act on that tenant here.
+  const tenantOf = (req: FastifyRequest) => { const { user, orgId } = who(req); return { user, orgId: orgId === "verada-health-ltd" ? "verada-clinics-ltd" : orgId }; };
+  app.get<{ Querystring: { days: ReportDays } }>(`${base}/reports`, { schema: { querystring: { type: "object", additionalProperties: false, properties: { days: { type: "integer", enum: [1, 7, 30], default: 7 } } } } }, async (req) => {
+    const { user, orgId } = tenantOf(req);
+    return readReports(d.db, user, orgId, req.query.days, d.now());
+  });
+  app.get("/api/v1/admin/access", async (req) => readAccess(d.db, d.sessionOf(req).user, d.staff));
+  app.get("/api/v1/admin/connections", async (req) => {
+    const { user, orgId } = tenantOf(req);
+    return readConnections(d.db, user, orgId);
+  });
+  const count = { type: "integer", minimum: 0, maximum: 100_000 };
+  const onConnection: Record<ConnectionAct["kind"], Record<string, unknown>> = {
+    SETTINGS: { settings: { type: "object", additionalProperties: false, required: SETTING_IDS, properties: Object.fromEntries(SETTING_IDS.map((k) => [k, text(500)])) } },
+    TRIED: {}, SENT: {}, APPROVED: { note: text() }, DECLINED: { note: text() },
+    STOCK: { stock: { type: "object", additionalProperties: false, required: ["assigned", "inStock", "offline"], properties: { assigned: count, inStock: count, offline: count } } },
+  };
+  for (const [kind, properties] of Object.entries(onConnection)) {
+    app.post<Id & { Body: { seen: number } }>(`/api/v1/admin/connections/:id/${kind}`, { schema: { ...body({ seen: { type: "integer", minimum: 0 }, ...properties }).schema, params: { type: "object", properties: { id: oneOf(CONNECTION_IDS) } } } }, async (req) => {
+      const { user, orgId } = tenantOf(req), { seen, ...act } = req.body;
+      await d.db.tx((q) => actOnConnection(q, user, orgId, req.params.id as ConnectionId, seen, { ...act, kind } as ConnectionAct, d.now()));
+      return { ok: true };
+    });
+  }
+  app.get(`${base}/hub`, async (req) => {
+    const { user, orgId } = who(req);
+    return readHub(d.db, user, orgId, d.now());
+  });
+  app.get(`${base}/meetings`, async (req) => {
+    const { user, orgId } = who(req);
+    return readMeetings(d.db, user, orgId, await listPatients(d.db, user, orgId, d.now()), d.now());
+  });
+  app.post<{ Body: ListInput }>(`${base}/meetings/list`, body({
+    pathway: oneOf(MEETING_PATHWAYS), patientRef: text(60), question: text(1000), evidence: text(1000), needs: { type: "array", items: oneOf(NEED_IDS), maxItems: NEED_IDS.length },
+  }), async (req) => {
+    const { user, orgId } = who(req);
+    return d.db.tx((q) => listForMeeting(q, user, orgId, req.body, d.now()));
+  });
+  const onItem: Record<ItemAct["kind"], Record<string, unknown>> = {
+    QUESTION: { text: text(1000) }, INPUT: { need: oneOf(NEED_IDS), text: text() }, READY: { index: { type: "integer", minimum: 0, maximum: 50 } },
+    OUTCOME: { seen: { type: "integer", minimum: 1 }, decision: oneOf(MEETING_DECISION_IDS), why: text(), actions: { type: "array", maxItems: 20, items: { type: "object", additionalProperties: false, required: ["what", "ownerId", "dueOn"], properties: { what: text(300), ownerId: text(60), dueOn: { type: "string", format: "date" } } } } },
+  };
+  for (const [kind, properties] of Object.entries(onItem)) {
+    app.post<Id & { Body: Record<string, unknown> }>(`${base}/meetings/items/:id/${kind}`, body(properties), async (req) => {
+      const { user, orgId } = who(req);
+      await d.db.tx((q) => actOnItem(q, user, orgId, req.params.id, { ...req.body, kind } as ItemAct, d.now()));
+      return { ok: true };
+    });
+  }
+  app.get(`${base}/caseload`, async (req) => {
+    const { user, orgId } = who(req);
+    const caseload = await readCaseload(d.db, user, orgId, d.now());
+    const rules: Partial<Record<PathwayKey, { ruleId: string; semanticVersion: string; signedBy: string | null; signedAtUtc: string | null }>> = {};
+    if (canReadRules(user)) for (const p of signedPathways) {
+      const v = await liveVersion(d.db, p.ruleId);
+      if (v) rules[p.key as PathwayKey] = { ruleId: v.ruleId, semanticVersion: v.semanticVersion, signedBy: v.csoApproval?.signedBy ?? null, signedAtUtc: v.csoApproval?.signedAtUtc ?? null };
+    }
+    return { ...caseload, rules: canReadRules(user) ? rules : null };
+  });
+  app.get(`${base}/wards`, async (req) => { const { user, orgId } = who(req); return readWards(d.db, user, orgId, d.now()); });
+  app.post<Id & { Body: Parameters<typeof admitPatient>[4] }>(`${base}/patients/:id/ward-admit`, body({ ward: oneOf(WARD_IDS), from: oneOf(PATHWAY_IDS), where: text(300), why: text(), criteriaMet: { type: "boolean" } }), async (req) => {
+    const { user, orgId } = who(req);
+    await d.db.tx((q) => admitPatient(q, user, orgId, req.params.id, req.body, d.now()));
+    return { ok: true };
+  });
+  const list = (properties: Record<string, unknown>, maxItems = 12) => ({ type: "array", maxItems, items: { type: "object", additionalProperties: false, required: Object.keys(properties), properties } });
+  const short = { type: "string", maxLength: 300 }, met = { type: "boolean" };
+  const onWard: Record<WardAct["kind"], Record<string, unknown>> = {
+    PLAN: { plan: { type: "object", additionalProperties: false, required: ["where", "treatment", "monitoring", "worse", "score", "checks", "criteria"], properties: { where: short, treatment: text(), monitoring: text(), worse: text(), score: short, checks: list({ what: short, when: short }), criteria: list({ what: short, value: short, met }) } } },
+    REVIEW: { how: oneOf(Object.keys(REVIEW_HOW)), note: text(), score: short, criteria: list({ value: short, met }) },
+    CHECK: { what: short, done: met, note: { type: "string", maxLength: 2000 } },
+  };
+  for (const [kind, properties] of Object.entries(onWard)) {
+    app.post<Id & { Body: { seen: number } }>(`${base}/patients/:id/ward/${kind}`, body({ seen: { type: "integer", minimum: 0 }, ...properties }), async (req) => {
+      const { user, orgId } = who(req), { seen, ...act } = req.body;
+      await d.db.tx((q) => actOnWard(q, user, orgId, req.params.id, seen, { ...act, kind } as WardAct, d.now()));
+      return { ok: true };
+    });
+  }
+  app.post<Id & { Body: { note: string } }>(`${base}/patients/:id/step-down`, body({ note: text() }), async (req) => {
+    const { user, orgId } = who(req);
+    await d.db.tx((q) => stepDown(q, user, orgId, req.params.id, req.body.note, d.now()));
+    return { ok: true };
+  });
+  app.post<Id>(`${base}/patients/:id/accept-back`, async (req) => {
+    const { user, orgId } = who(req);
+    await d.db.tx((q) => acceptBack(q, user, orgId, req.params.id, d.now()));
+    return { ok: true };
+  });
+  app.post<Id & { Body: { pathway: PathwayKey; stage: Stage; note: string } }>(`${base}/patients/:id/stage`, body({ pathway: oneOf(PATHWAY_IDS), stage: oneOf(STAGE_IDS), note: text() }), async (req) => {
+    const { user, orgId } = who(req);
+    await d.db.tx((q) => setStage(q, user, orgId, req.params.id, req.body.pathway, req.body.stage, req.body.note, d.now()));
+    return { ok: true };
+  });
+
   // The care loop: one address for each step, so each has its own list of allowed fields.
   const devices = Object.keys(DEVICES), number = { type: "number" }, confirmed = { type: "array", maxItems: 10, items: text(200) };
   const assign = { memberId: text(100), dueAt: instant, note: text() };
+  const vitals = { type: "object", additionalProperties: false, required: [...Object.keys(VITAL_RANGES), "spo2Scale", "oxygen", "consciousness"], properties: { ...Object.fromEntries(Object.keys(VITAL_RANGES).map((k) => [k, number])), spo2Scale: { type: "integer", enum: [1, 2] }, oxygen: { type: "boolean" }, consciousness: oneOf(["ALERT", "CVPU"]) } };
   const steps: Record<ActKind, Record<string, unknown>> = {
     DECIDE: { decision: oneOf(["REVIEW", "URGENT", "DISMISS"]), reason: { type: ["string", "null"], enum: [...Object.keys(DISMISS_REASONS), null] }, note: text() },
     ASSIGN_CHECK: { ...assign, devices: { type: "array", maxItems: 10, items: oneOf(devices) } },
     CHECK: {
-      vitals: { type: "object", additionalProperties: false, required: [...Object.keys(VITAL_RANGES), "spo2Scale", "oxygen", "consciousness"], properties: { ...Object.fromEntries(Object.keys(VITAL_RANGES).map((k) => [k, number])), spo2Scale: { type: "integer", enum: [1, 2] }, oxygen: { type: "boolean" }, consciousness: oneOf(["ALERT", "CVPU"]) } },
+      vitals,
       deviceResults: { type: "object", additionalProperties: false, properties: Object.fromEntries(devices.map((k) => [k, text(500)])) }, confirmed, note: text(),
     },
     NO_ACTION: { note: text() }, ASSIGN_BLOODS: assign, SKIP_BLOODS: { note: text() },
@@ -164,6 +297,7 @@ export function registerMdtRoutes(app: FastifyInstance, d: { db: Db; staff: Staf
     SBAR: { situation: text(), background: text(), assessment: text(), recommendation: text(), respondBy: instant, admit: { type: "boolean" } },
     GP: { outcome: oneOf(GP_OUTCOMES), newMedicine: { type: "boolean" }, note: text() },
     PHARMACY: { confirmed, note: text() }, ACK: { note: text() }, RED_FLAG: { note: text() },
+    CALM: { reason: oneOf(Object.keys(CALM_REASONS)), note: text() }, COSIGN: { agree: { type: "boolean" }, note: text() }, RECHECK: { vitals, note: text() },
   };
   for (const [kind, properties] of Object.entries(steps)) {
     app.post<Id & { Body: { episodeRef: string; seen: number } & Record<string, unknown> }>(`${base}/patients/:id/loop/${kind}`, body({ episodeRef: text(60), seen: { type: "integer", minimum: 1 }, ...properties }), async (req) => {
@@ -171,6 +305,19 @@ export function registerMdtRoutes(app: FastifyInstance, d: { db: Db; staff: Staf
       const { episodeRef, seen, ...act } = req.body;
       const next = await d.db.tx((q) => actOnLoop(q, user, orgId, req.params.id, episodeRef, seen, { kind, ...act } as unknown as LoopAct, d.now()));
       return { next };
+    });
+  }
+  const rehab: Record<RehabActKind, Record<string, unknown>> = {
+    DECIDE: { decision: oneOf(Object.keys(REHAB_DECISIONS)), note: text() }, CONFIRM: { confirmed, note: text() }, RESTART: { met: confirmed, note: text() },
+    READINESS: { ...Object.fromEntries(Object.keys(READINESS_RANGES).map((k) => [k, number])), confirmed, decision: oneOf(Object.keys(SESSION_DECISIONS)), note: text() },
+    REPORT: { minutes: number, accuracy: { type: ["number", "null"] }, note: text() },
+  };
+  for (const [kind, properties] of Object.entries(rehab)) {
+    app.post<Id & { Body: { episodeRef: string; seen: number } & Record<string, unknown> }>(`${base}/patients/:id/rehab/${kind}`, body({ episodeRef: text(80), seen: { type: "integer", minimum: 1 }, ...properties }), async (req) => {
+      const { user, orgId } = who(req);
+      requirePermission(user, "task:work");
+      const { episodeRef, seen, ...act } = req.body;
+      return { next: await d.db.tx((q) => actOnRehab(q, user, orgId, req.params.id, episodeRef, seen, { kind, ...act } as unknown as RehabAct, d.now())) };
     });
   }
   app.post<Id & { Body: { episodeRef: string; to: string | null; text: string } }>(`${base}/patients/:id/loop-messages`, body({ episodeRef: text(60), to: { type: ["string", "null"], maxLength: 100 }, text: text() }), async (req) => {

@@ -5,7 +5,11 @@ import { updateMember, PATHWAY_IDS, addCase, recordAssessment, type Answers, rec
 import { DEV_STAFF } from "./auth.js";
 import { loadDemoPatients } from "./demo-patients.js";
 import { loadArthurLoop, repeatArthurSignal } from "./demo-loop.js";
-import { loadDemoRecords } from "./demo-records.js";
+import { loadDemoBookings } from "./demo-bookings.js";
+import { loadDemoWards } from "./demo-wards.js";
+import { loadDemoStock } from "./demo-stock.js";
+import { loadDemoMeetings } from "./demo-meetings.js";
+import { loadDemoCaseload, loadDemoChecks, loadDemoNewcomer, loadDemoRecords } from "./demo-records.js";
 
 const ORG = "verada-clinics-ltd";
 type Reg = NonNullable<MemberInput["registration"]>["regulator"];
@@ -26,6 +30,8 @@ const TEAM: [name: string, role: TeamRole | TeamRole[], reg: [Reg, string] | nul
   ["Demo Specialist Nurse", "SPECIALIST_NURSE", ["NMC", "00A0002Z"], null, ["sleep"], "checked"],
   // From the V3.1 MDT prototype.
   ["S. Okafor RN", "VIRTUAL_HUB_NURSE", ["NMC", "00A0003Z"], "u-okafor", PATHWAY_IDS, "duty"],
+  // The prototype speaks of "the night nurse" without a name. Starts off duty.
+  ["Demo Night Nurse", "VIRTUAL_HUB_NURSE", ["NMC", "00A0009Z"], "u-night", PATHWAY_IDS, "checked"],
   ["Dr K. Rao", "VIRTUAL_WARD_MD", ["GMC", "0000005"], "u-rao", PATHWAY_IDS, "duty"],
   ["R. Shah", "IP_PHARMACIST", ["GPhC", "0000002"], "u-shah", PATHWAY_IDS, "duty"],
   ["Dr A. Mensah", ["CBTI_THERAPIST", "MENTAL_HEALTH_PRACTITIONER"], ["HCPC", "PYL000002"], "u-mensah", PATHWAY_IDS, "duty"],
@@ -50,11 +56,18 @@ export async function loadMdtDemo(db: Db, ehr: EhrAdapter, now = new Date()): Pr
   await loadTeamAndWork(db, ehr, now);
   const setUp = { ...DEV_STAFF.find((u) => u.userId === "u-coord")!, userId: "demo-set-up", name: "Demo set-up", registration: "DEMO-SETUP" };
   await loadDemoRecords(db, setUp, DEV_STAFF.find((u) => u.userId === "u-coord")!, ORG, now); // first: a card needs a reference that is in use
+  await loadDemoNewcomer(db, setUp, ORG, now);
   await loadDemoPatients(db, setUp, ORG, now);
+  await loadDemoCaseload(db, setUp, ORG, now);
+  await loadDemoChecks(db, setUp, ORG, now);
   await loadArthurLoop(db, DEV_STAFF.find((u) => u.userId === "u-coord")!, ORG, now);
+  await loadDemoMeetings(db, setUp, ORG, now);
+  await loadDemoStock(db, ORG, now);
+  await loadDemoWards(db, ORG, now);
+  await loadDemoBookings(db, DEV_STAFF.find((u) => u.userId === "u-coord")!, ORG, now);
 }
 /** Behind the "Start this example again" button. */
-export const repeatDemoSignal = (db: Db, now: Date) => repeatArthurSignal(db, DEV_STAFF.find((u) => u.userId === "u-coord")!, ORG, now);
+export const repeatDemoSignal = (db: Db, restart: boolean, now: Date) => repeatArthurSignal(db, DEV_STAFF.find((u) => u.userId === "u-coord")!, ORG, restart, now);
 
 async function loadTeamAndWork(db: Db, ehr: EhrAdapter, now: Date): Promise<void> {
   const later = (hours: number) => new Date(now.getTime() + hours * 3_600_000).toISOString();

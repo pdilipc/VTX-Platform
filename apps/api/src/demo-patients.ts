@@ -33,6 +33,8 @@ const PATIENTS: [ref: string, name: string, bornOn: string, sex: PatientCard["se
   ["SYN-0030", "Lucy M.", "1961-04-14", "Female", "9994128094", "None known", "", [["msk", "Knee osteoarthritis"]], ["u-rao"]],
   ["SYN-0031", "Sam T.", "1976-08-29", "Male", "9994128108", "None known", "", [["msk", "Low back pain"]], ["u-rao", "u-mensah"]],
   ["SYN-0032", "Kwame A.", "1959-05-19", "Male", "9994128116", "None known", "", [["msk", "Pathway to be confirmed, has mental health check-ins"]], ["u-mensah"]],
+  // The prototype names him only in the technician's week. The rest is made up.
+  ["SYN-0033", "Daniel O.", "1966-09-08", "Male", "9994128124", "None known", "", [["neurorehab", "Stroke, starting recoveriX"]], ["u-jpatel", "u-osei"]],
   ...([["SYN-0002", "1971-09-03", "Female", "9994127799", "Drowsy driving"], ["SYN-0003", "1959-01-30", "Male", "9994127802", "Sleep apnoea, sedating medicines"], ["SYN-0005", "1980-12-08", "Male", "9994127829", "Insomnia with nasal blockage"],
     ["SYN-0011", "1970-05-02", "Female", "9994127896", "Sleep apnoea, BMI 36"], ["SYN-0012", "1972-10-25", "Female", "9994127918", "Sleep apnoea"], ["SYN-0013", "1974-03-09", "Female", "9994127926", "Mild sleep apnoea with insomnia"],
     ["SYN-0014", "1974-06-21", "Male", "9994127934", "Sleep apnoea, drives for work"], ["SYN-0015", "1974-09-12", "Male", "9994127942", "Moderate sleep apnoea"], ["SYN-0016", "1974-11-30", "Female", "9994127950", "Mild sleep apnoea"]] as const)

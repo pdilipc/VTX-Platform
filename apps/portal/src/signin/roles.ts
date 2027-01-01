@@ -16,6 +16,7 @@ export interface DemoRole { role: string; about: string; group: Group; state: Ro
 
 export const DEMO_ROLES: DemoRole[] = [
   { group: "core", state: "READY", role: "Virtual Nurse", name: "S. Okafor RN", email: "s.okafor@verada.example", userId: "u-okafor", about: "Assigned pathways, 24/7. Runs episode plans." },
+  { group: "core", state: "READY", role: "Virtual Nurse, nights", name: "Demo Night Nurse", email: "night@verada.example", userId: "u-night", about: "Takes over at 20:00. Goes on duty first, then the day nurse hands over." },
   { group: "core", state: "READY", role: "Verada GP", name: "Dr K. Rao", email: "k.rao@verada.example", userId: "u-rao", about: "Medical oversight. Leads the monitoring ward and signs plans." },
   { group: "core", state: "READY", role: "Clinical Pharmacist", name: "R. Shah", email: "r.shah@verada.example", userId: "u-shah", about: "Reconciliation and high-risk medicines." },
   { group: "core", state: "READY", role: "Mental Health Practitioner", name: "Dr A. Mensah", email: "a.mensah@verada.example", userId: "u-mensah", about: "PHQ-9, GAD-7 and reviews." },
@@ -35,7 +36,7 @@ export const DEMO_ROLES: DemoRole[] = [
   { group: "specialist", state: "PLANNED", role: "Metabolic and Longevity Lead", about: "Endocrine, cardiometabolic and preventive care, years 3 to 5." },
 
   { group: "governance", state: "READY", role: "Clinical Safety Officer", name: "L. Grant", email: "l.grant@verada.example", userId: "u-grant", about: "Reviews and signs clinical rules. Hazards and audit." },
-  { group: "governance", state: "READY", role: "System Administrator", name: "K. Hale", email: "k.hale@verada.example", userId: "u-hale", about: "Security key codes and audit. No clinical actions." },
+  { group: "governance", state: "READY", role: "System Administrator", name: "K. Hale", email: "k.hale@verada.example", userId: "u-hale", about: "People and access, devices, connections, security key codes and audit. No clinical actions." },
   // Not in the prototype. MOD-02 needs somebody who writes pathways and is not the person who signs them.
   { group: "governance", state: "READY", role: "Pathway Author", name: "Dr S. Banerjee", email: "s.banerjee@verada.example", userId: "u-banerjee", about: "Writes pathways and rules, and sends them for review." },
   { group: "governance", state: "PLANNED", role: "Caldicott Guardian and IG Lead", about: "Information governance, consent rules and NHS data flows." },

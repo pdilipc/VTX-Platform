@@ -30,7 +30,7 @@ export interface AppOptions {
   now?: () => Date;
   ehr?: EhrAdapter;
   /** Starts the demo patient's alert again. Used only with devSignIn. */
-  repeatDemoSignal?: (db: Db, now: Date) => Promise<void>;
+  repeatDemoSignal?: (db: Db, restart: boolean, now: Date) => Promise<void>;
   /** Unsigned candidates for the synthetic "try a reading" route. Used only with devSignIn. */
   draftRulesDir?: string;
 }
@@ -67,9 +67,11 @@ export async function buildApp(opts: AppOptions) {
   const now = opts.now ?? (() => new Date());
   const ehr = opts.ehr ?? new StubEhr();
   registerMdtRoutes(app, { db: opts.db, staff, sessionOf, now, ehr, recommender: sleepRecommender({ db: opts.db, ehr, draftRulesDir: opts.devSignIn ? opts.draftRulesDir : undefined }) });
-  if (opts.devSignIn && opts.repeatDemoSignal) app.post("/api/v1/dev/repeat-signal", async (req) => {
+  if (opts.devSignIn && opts.repeatDemoSignal) app.post<{ Body: { restart?: boolean } }>("/api/v1/dev/repeat-signal", {
+    schema: { body: { type: "object", properties: { restart: { type: "boolean" } } } },
+  }, async (req) => {
     requirePermission(sessionOf(req).user, "task:work");
-    await opts.repeatDemoSignal!(opts.db, now());
+    await opts.repeatDemoSignal!(opts.db, req.body?.restart ?? false, now());
     return { ok: true };
   });
   await registerRuntimeRoutes(app, { db: opts.db, rp: opts.rp, sessionOf, now, ehr, demo: opts.devSignIn ?? false });

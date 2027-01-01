@@ -1,4 +1,5 @@
 /** Tasks and role queues. Every open task has an owner or is shown to the coordinator as having no cover. */
+import { WARD_TASKS } from "./caseload-model.js";
 import { randomUUID } from "node:crypto";
 import { appendAudit, permissionsOf, requirePermission, type Queryable, type StaffUser } from "@vtx/governance";
 import type { PathwayKey, TeamRole } from "./roles.js";
@@ -9,7 +10,7 @@ import { getMember, iso, listMembers, memberOf, refuse } from "./team.js";
 export type TaskStatus = "NO_COVER" | "OFFERED" | "ACCEPTED" | "DONE" | "CANCELLED";
 export type Attention = "NO_COVER" | "OVERDUE" | "OWNER_UNAVAILABLE" | "NOT_ACCEPTED_IN_TIME";
 /** Free text stays on the task. The audit log can never be edited, so it holds ids only. */
-export interface TaskNote { atUtc: string; by: string; kind: "HANDED_BACK" | "MOVED"; text: string }
+export interface TaskNote { atUtc: string; by: string; kind: "HANDED_BACK" | "MOVED" | "HANDOVER"; text: string }
 export interface Task {
   taskId: string; orgId: string; patientRef: string; episodeRef: string; title: string; role: TeamRole; pathway: PathwayKey;
   priority: "URGENT" | "ROUTINE"; dueAtUtc: string; status: TaskStatus; ownerId: string | null; routingReason: string; handedBackBy: string[]; notes: TaskNote[];
@@ -164,6 +165,33 @@ export async function handBack(q: Queryable, actor: StaffUser, orgId: string, ta
   return route(q, actor, { ...t, handedBackBy }, now);
 }
 
+/**
+ * End of a shift: open work goes to one named person, each item with what was done and what is next.
+ * All or nothing, so nobody leaves believing an item was passed on when it was not.
+ */
+export async function handOver(q: Queryable, actor: StaffUser, orgId: string, toMemberId: string, items: { taskId: string; note: string }[], now: Date): Promise<void> {
+  await lockQueues(q, orgId);
+  const me = await signedInMember(q, actor, orgId);
+  const to = await getMember(q, orgId, toMemberId);
+  if (to.memberId === me.memberId) throw refuse(409, "SAME_OWNER", "Choose a colleague.");
+  if (!items.length) throw refuse(400, "ITEMS_NEEDED", "Write a note for at least one item.");
+  for (const i of items) {
+    const t = await getOpen(q, orgId, i.taskId);
+    if (t.ownerId !== me.memberId) throw refuse(403, "NOT_YOURS", "You can hand over only your own work.");
+    const blocked = whyNot(to, t, now);
+    if (blocked) throw refuse(409, blocked, `${to.name} cannot take "${t.title}": ${WHY[blocked]}.`);
+    const text = needNote(i.note, "Say what was done and what is next for each item.");
+    await q.query("UPDATE mdt_tasks SET owner_id=$2, status='OFFERED', accepted_at=NULL, assigned_at=$3, routing_reason=$4, notes = notes || $5::text::jsonb WHERE task_id=$1", [t.taskId, to.memberId, now.toISOString(), `Handed over by ${actor.name}.`, note(actor, "HANDOVER", text, now)]);
+    await appendAudit(q, { type: "MDT_TASK_HANDED_OVER", orgId, actor, subject: subject(t), detail: { from: me.memberId, to: to.memberId } });
+  }
+}
+
+/** The ward lead's review is a record on the stay. Ticking off the task alone would leave the patient without one. */
+async function refuseWard(q: Queryable, t: Task) {
+  if (!WARD_TASKS.includes(t.title)) return;
+  if ((await q.query("SELECT 1 FROM mdt_ward_events WHERE org_id=$1 AND patient_ref=$2 AND n=0 AND ($3 = stay_ref OR $3 = stay_ref || '-PLAN')", [t.orgId, t.patientRef, t.episodeRef])).length) throw refuse(409, "WARD_TASK", "Record this on the Monitoring wards page. The task then closes by itself.");
+}
+
 export async function completeTask(q: Queryable, actor: StaffUser, orgId: string, taskId: string, evidence: string, now: Date): Promise<Task> {
   await lockQueues(q, orgId);
   const me = await worker(q, actor, orgId);
@@ -171,6 +199,7 @@ export async function completeTask(q: Queryable, actor: StaffUser, orgId: string
   if (t.ownerId !== me.memberId || t.status !== "ACCEPTED") throw refuse(403, "NOT_YOURS", "Accept the task before you complete it.");
   refuseHold(t);
   refuseLoop(t);
+  await refuseWard(q, t);
   // Finishing work after a shift ends is normal; doing it without a clear registration, or after losing the role, is not.
   const blocked = whyNot({ ...me, onDutyUntilUtc: new Date(now.getTime() + 1).toISOString() }, t, now);
   if (blocked) throw refuse(403, blocked, `You cannot complete this task: ${WHY[blocked]}.`);
@@ -184,6 +213,7 @@ export async function cancelTask(q: Queryable, actor: StaffUser, orgId: string, 
   if (t.alertId) throw refuse(409, "ALERT_TASK", "A patient alert cannot be cancelled. A clinician has to accept it and record what was done.");
   refuseHold(t);
   refuseLoop(t);
+  await refuseWard(q, t);
   return close(q, actor, t, "CANCELLED", needNote(reason, "Say why this is being cancelled."), now);
 }
 

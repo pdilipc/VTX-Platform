@@ -9,7 +9,7 @@ export type StaffRole =
 export type Permission =
   | "rule:read" | "rule:author" | "rule:submit" | "rule:review" | "rule:sign"
   | "audit:read" | "key:enrol" | "key:issue-code"
-  | "directory:read" | "directory:manage" | "task:own" | "task:work" | "task:coordinate";
+  | "admin:manage" | "directory:read" | "directory:manage" | "task:own" | "task:work" | "task:coordinate";
 
 /** task:own: see and finish work given to you. task:work: also the role queues, the MDT and new tasks. */
 const GRANTS: Record<StaffRole, readonly Permission[]> = {
@@ -22,7 +22,7 @@ const GRANTS: Record<StaffRole, readonly Permission[]> = {
   // Their own visits and nothing else. Readings are recorded in the VTX HCA app, which scans the barcode (ADR 0013).
   VISITING_HCA: ["task:own"],
   VISITING_NURSE: ["task:own"],
-  PLATFORM_ADMIN: ["audit:read", "key:issue-code"], // cannot author, review or sign
+  PLATFORM_ADMIN: ["audit:read", "key:issue-code", "admin:manage"], // cannot author, review or sign
 };
 
 export interface StaffUser {

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import type { Permission } from "@vtx/governance";
-import { get, post, type Me } from "./api";
+import { PATHWAY_IDS, type PathwayKey } from "@vtx/mod-01-mdt/roles";
+import { get, post, SIGNED_IN, type Me } from "./api";
 import logo from "./assets/verada-logo.png";
 import { Button, Card, Note, Title } from "./ui";
 import { SignIn } from "./signin/SignIn";
@@ -10,11 +11,20 @@ import { SecurityKeys } from "./governance/SecurityKeys";
 import { AuditLog } from "./governance/Records";
 import { Production } from "./governance/Production";
 import { Queues } from "./mdt/Queues";
+import { Alerts } from "./mdt/Alerts";
+import { Connections, Devices, People } from "./mdt/Admin";
+import { Week } from "./mdt/Week";
+import { Wards } from "./mdt/Wards";
+import { Protocols } from "./mdt/Protocols";
+import { Reports } from "./mdt/Reports";
+import { Meetings } from "./mdt/Meetings";
 import { MdtList } from "./mdt/MdtList";
 import { Plans } from "./mdt/Plans";
 import { Team } from "./mdt/Team";
+import { Services } from "./mdt/Caseload";
 import { Patients } from "./mdt/Patients";
 import { PatientPage } from "./mdt/PatientPage";
+import { WalkMenu } from "./mdt/Walkthrough";
 import { Today } from "./mdt/Today";
 
 const Pathways = lazy(() => import("./pathways").then((m) => ({ default: m.Pathways })));
@@ -38,20 +48,34 @@ interface Route {
   section?: string;
 }
 
+/** #/patients is the overview, #/patients/list/all everyone, and #/patients/pathway/<key> one pathway. */
+const patientsView = (hash: string): PathwayKey | "overview" | "all" => { const k = /^\/patients\/pathway\/([^/]+)$/.exec(hash)?.[1]; return PATHWAY_IDS.find((x) => x === k) ?? (hash === "/patients/list/all" ? "all" : "overview"); };
+
 /** Add a module's screen here. It opens at #<path> and shows in the menu to people with the permission. */
-const routes = (me: Me): Route[] => [
+const routes = (me: Me, hash: string): Route[] => [
   { path: "/today", label: "Today", permission: "task:own", element: <Today me={me} /> },
-  { path: "/patients", label: "Patients", permission: "task:work", element: <Patients /> },
+  { path: "/week", label: "My week", permission: "task:own", element: <Week /> },
+  { path: "/alerts", label: "Alerts", permission: "task:work", element: <Alerts filter={hash.split("/")[2] ?? ""} /> },
+  { path: "/patients", label: "Patients", permission: "task:work", element: <Patients view={patientsView(hash)} /> },
+  { path: "/wards", label: "Monitoring wards", permission: "task:work", element: <Wards rest={hash.split("/").slice(2).join("/")} /> },
+  { path: "/services", label: "Services", permission: "task:work", element: <Services service={hash.endsWith("/mental-health") ? "mental-health" : "medicines"} /> },
   { path: "/queue", label: "My queue", permission: "task:work", element: <Queues me={me} /> },
+  { path: "/meetings", label: "MDT meetings", permission: "task:work", element: <Meetings rest={hash.split("/").slice(2).join("/")} /> },
   { path: "/mdt", label: "Sleep MDT", permission: "task:work", element: <MdtList me={me} /> },
   { path: "/plans", label: "Escalation plans", permission: "directory:read", element: <Plans me={me} /> },
   { path: "/team", label: "Team directory", permission: "directory:read", element: <Team me={me} /> },
+  // The safety officer reads both as well. Visiting staff read the protocols they work to.
+  { path: "/reports", label: "Reports", permission: me.permissions.includes("rule:review") ? "rule:review" : "task:work", element: <Reports />, section: "Help and reports" },
+  { path: "/protocols", label: "Protocols", permission: me.permissions.includes("rule:review") ? "rule:review" : "task:own", element: <Protocols id={hash.split("/")[2] ?? ""} />, section: "Help and reports" },
   { path: "/reviews", label: "CSO review queue", permission: "rule:review", element: <ReviewQueue />, section: "Clinical governance" },
   { path: "/hazards", label: "Hazards", permission: "rule:review", element: <Suspense fallback={null}><Hazards /></Suspense>, section: "Clinical governance" },
   { path: "/pathways", label: "Pathways", permission: "rule:read", element: pathways(me), fullWidth: true, section: "Clinical governance" },
   { path: "/production", label: "Production rules", permission: "rule:read", element: <Production me={me} />, section: "Clinical governance" },
   { path: "/keys", label: me.permissions.includes("key:issue-code") ? "Enrolment codes" : "Security keys", permission: me.permissions.includes("key:issue-code") ? "key:issue-code" : "key:enrol", element: <SecurityKeys me={me} />, section: "Clinical governance" },
   { path: "/audit", label: "Audit ledger", permission: "audit:read", element: <AuditLog />, section: "Clinical governance" },
+  { path: "/people", label: "People and access", permission: "admin:manage", element: <People screensOf={(a) => routes({ ...me, permissions: a.permissions }, "").filter((r) => a.permissions.includes(r.permission) && (r.path !== "/pathways" || a.readsPathways)).map((r) => r.label)} />, section: "Administration" },
+  { path: "/devices", label: "Devices", permission: "admin:manage", element: <Devices />, section: "Administration" },
+  { path: "/connections", label: "Connections", permission: me.permissions.includes("admin:manage") ? "admin:manage" : "rule:sign", element: <Connections />, section: "Administration" },
 ];
 
 const initials = (name: string) => { const w = name.replace(/^(Dr|Mr|Mrs|Ms|Miss|Prof) /, "").split(" "); return (w[0]![0]! + (w.length > 1 ? w.at(-1)![0]! : "")).toUpperCase(); };
@@ -67,6 +91,8 @@ export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const hash = useHash();
   useEffect(() => { get<Me>("/auth/me").then(setMe, () => setMe(null)); }, []);
+  const [turn, setTurn] = useState(0);
+  useEffect(() => { const f = (e: Event) => { setMe((e as CustomEvent<Me>).detail); setTurn((n) => n + 1); window.scrollTo(0, 0); }; window.addEventListener(SIGNED_IN, f); return () => window.removeEventListener(SIGNED_IN, f); }, []);
   const canReview = me?.permissions.includes("rule:review") ?? false;
   const [waiting, setWaiting] = useState(0);
   useEffect(() => {
@@ -75,7 +101,7 @@ export function App() {
   if (me === undefined) return null;
   if (me === null) return <SignIn onDone={setMe} />;
 
-  const menu = routes(me).filter((r) => me.permissions.includes(r.permission));
+  const menu = routes(me, hash).filter((r) => me.permissions.includes(r.permission));
   const patient = me.permissions.includes("task:own") ? /^\/patients\/([^/]+)$/.exec(hash)?.[1] : undefined;
   const review = /^\/reviews\/([^/]+)\/([^/]+)$/.exec(hash);
   const current = menu.find((r) => hash.startsWith(r.path)) ?? menu[0];
@@ -112,10 +138,11 @@ export function App() {
         <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-4 py-2 text-sm md:px-6">
           <span className="mr-auto text-soft">Test version with made-up patients. Not for clinical use.</span>
           <span><b className="font-semibold">{me.name}</b>, {me.jobTitle}</span>
+          <WalkMenu key={turn} />
           <Button onClick={signOut}>Sign out</Button>
         </header>
         <main className={current?.fullWidth ? "" : "p-4 md:p-6"}>
-          {patient ? <PatientPage key={hash} patientRef={decodeURIComponent(patient)} me={me} /> : review && menu.some((r) => r.path === "/reviews")
+          {patient ? <PatientPage key={`${hash} ${turn}`} patientRef={decodeURIComponent(patient)} me={me} /> : review && menu.some((r) => r.path === "/reviews")
             ? <ReviewPage key={hash} ruleId={decodeURIComponent(review[1]!)} version={decodeURIComponent(review[2]!)} />
             : current?.element ?? <Note tone="warn">Your role has no screens in this portal yet.</Note>}
         </main>
