@@ -7,7 +7,7 @@
 import { randomBytes } from "node:crypto";
 import cookie from "@fastify/cookie";
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import { GovernanceError, permissionsOf, recordAudit, type Db, type StaffUser } from "@vtx/governance";
+import { canReadRules, GovernanceError, permissionsOf, recordAudit, type Db, type StaffUser } from "@vtx/governance";
 
 export interface Session { id: string; user: StaffUser; expiresAt: number }
 const COOKIE = "vtx_session";
@@ -46,7 +46,7 @@ export async function registerAuth(app: FastifyInstance, opts: { db: Db; staff: 
   await app.register(cookie);
   const sessions = new Map<string, Session>();
 
-  const view = (u: StaffUser) => ({ userId: u.userId, name: u.name, registration: u.registration, jobTitle: u.jobTitle, orgIds: u.orgIds, roles: u.roles, permissions: permissionsOf(u) });
+  const view = (u: StaffUser) => ({ userId: u.userId, name: u.name, registration: u.registration, jobTitle: u.jobTitle, orgIds: u.orgIds, roles: u.roles, permissions: permissionsOf(u), readsPathways: canReadRules(u) });
 
   const sessionOf = (req: FastifyRequest): Session => {
     const s = sessions.get(req.cookies[COOKIE] ?? "");

@@ -38,15 +38,17 @@ const withLowRr = (g: JdmGraph): JdmGraph => {
 };
 
 describe("roles", () => {
-  it("lets a CSO read but not write, and hides rules from other organisations", async () => {
+  it("lets a CSO and the clinic read but not write", async () => {
     const cso = await as("u-patel");
     expect((await cso.get("/api/v1/pathways")).status).toBe(200);
     const v = (await cso.get(`${VW}/1.0.1`)).body;
     for (const [path, body] of [["save", { jdmGraph: v.jdmGraph, changeSummary: SUMMARY, openedSha256: v.jdmGraphSha256 }], ["verify", {}], ["submit", { safetyRationale: "A long enough rationale." }]] as const)
       expect((await cso.post(`${VW}/1.0.1/${path}`, body)).status).toBe(403);
     const nurse = await as("u-hub");
-    expect((await nurse.get("/api/v1/pathways")).body).toEqual([]);
-    expect((await nurse.get(`${VW}/1.0.1`)).status).toBe(404);
+    expect((await nurse.get("/api/v1/pathways")).body).toEqual((await cso.get("/api/v1/pathways")).body);
+    expect((await nurse.get(`${VW}/1.0.1`)).status).toBe(200);
+    for (const [path, body] of [["save", { jdmGraph: v.jdmGraph, changeSummary: SUMMARY, openedSha256: v.jdmGraphSha256 }], ["verify", {}], ["submit", { safetyRationale: "A long enough rationale." }]] as const)
+      expect((await nurse.post(`${VW}/1.0.1/${path}`, body)).status).toBe(403);
     expect((await app.inject("/api/v1/pathways")).statusCode).toBe(401);
   });
 });
@@ -144,7 +146,9 @@ describe("patient check-in", () => {
     const cso = await as("u-patel");
     expect((await cso.get(url)).status).toBe(200);
     expect((await save(content, 2, cso)).status).toBe(403);
-    expect((await (await as("u-hub")).get(url)).status).toBe(404);
+    const nurse = await as("u-hub");
+    expect((await nurse.get(url)).status).toBe(200);
+    expect((await save(content, 2, nurse)).status).toBe(403);
   });
 });
 
@@ -171,7 +175,12 @@ describe("pathways a clinician writes", () => {
     const cso = await as("u-patel");
     expect((await cso.get(one)).status).toBe(200);
     expect((await cso.post(`${one}/save`, { content, openedVersion: 2 })).status).toBe(403);
-    expect((await (await as("u-hub")).get(url)).status).toBe(404);
+    const nurse = await as("u-hub");
+    expect((await nurse.get(url)).body.length).toBe(3);
+    expect((await nurse.get(one)).status).toBe(200);
+    expect((await nurse.post(url, { content })).status).toBe(403);
+    expect((await nurse.post(`${one}/save`, { content, openedVersion: 2 })).status).toBe(403);
+    expect((await nurse.post(`${one}/submit`, { openedVersion: 2, safetyRationale: "A long enough rationale.", changeSummary: "" })).status).toBe(403);
     // Unfinished, so it cannot be sent to the CSO. The route for Verada's own rules does not know it.
     expect((await author.post(`${one}/submit`, { openedVersion: 2, safetyRationale: "A long enough rationale.", changeSummary: "" })).body.error).toBe("PATHWAY_NOT_FINISHED");
     expect((await author.get(one)).body.review).toBeNull();

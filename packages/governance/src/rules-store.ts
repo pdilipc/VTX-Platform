@@ -9,6 +9,10 @@ import { normaliseRegistration, requirePermission, type StaffUser } from "./rbac
 export const MIN_SAFETY_CASES = 18;
 /** Verada Health Ltd supplies the platform and owns the clinical rules (D4). */
 export const RULE_OWNER_ORG = "verada-health-ltd";
+/** Organisations whose clinicians may read the owner's pathways, drafts included, because they help to write them (ADR 0015). */
+const RULE_READER_ORGS = [RULE_OWNER_ORG, "verada-clinics-ltd"];
+/** Reading only. Saving, sending and signing still need the owning organisation and the matching role. */
+export const canReadRules = (u: { orgIds: string[] }) => u.orgIds.some((o) => RULE_READER_ORGS.includes(o));
 
 export interface Verification {
   testSuiteId: string;

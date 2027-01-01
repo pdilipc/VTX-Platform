@@ -1,6 +1,8 @@
 import type { Permission, StaffRole } from "@vtx/governance";
 
-export interface Me { userId: string; name: string; registration: string; jobTitle: string; roles: StaffRole[]; permissions: Permission[] }
+export interface Me { userId: string; name: string; registration: string; jobTitle: string; roles: StaffRole[]; permissions: Permission[];
+  /** Their organisation may read the pathways. The API shows them to nobody else. */
+  readsPathways: boolean }
 
 export class ApiError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) { super(message); }

@@ -109,7 +109,8 @@ export function SignIn({ onDone }: { onDone: (m: Me) => void }) {
 
         {others.length > 0 && (
           <details className="mt-5">
-            <summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold text-plum-600">Other test accounts ({others.length})</summary>
+            <summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold text-plum-600">Older test accounts ({others.length})</summary>
+            <p className="pb-2 text-sm text-soft">Kept for testing. The roles above open the same patients and pathways.</p>
             <ul className="divide-y divide-line border-y border-line">
               {others.map((s) => (
                 <li key={s.userId} className="flex items-center gap-4 px-3 py-1">

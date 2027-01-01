@@ -6,7 +6,7 @@
 import { ZenEngine } from "@gorules/zen-engine";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import {
-  appendAudit, compareVersions, GovernanceError, listVersions, recordVerification, requirePermission, RULE_OWNER_ORG, saveDraft, submitForReview,
+  appendAudit, canReadRules, compareVersions, GovernanceError, listVersions, recordVerification, requirePermission, RULE_OWNER_ORG, saveDraft, submitForReview,
   type Db, type Permission, type Queryable, type RuleVersion,
 } from "@vtx/governance";
 import {
@@ -58,7 +58,7 @@ export function registerAuthoredRoutes(app: FastifyInstance, d: { db: Db; sessio
   const allow = (req: FastifyRequest, p: Permission) => {
     const { user } = d.sessionOf(req);
     requirePermission(user, p);
-    if (!user.orgIds.includes(RULE_OWNER_ORG)) throw new GovernanceError(404, "PATHWAY_NOT_FOUND", "This pathway was not found.");
+    if (!(p === "rule:read" ? canReadRules(user) : user.orgIds.includes(RULE_OWNER_ORG))) throw new GovernanceError(404, "PATHWAY_NOT_FOUND", "This pathway was not found.");
     return user;
   };
   const latest = async (q: Queryable, id: string) =>

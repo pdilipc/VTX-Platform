@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import type { Permission } from "@vtx/governance";
 import { get, post, type Me } from "./api";
 import logo from "./assets/verada-logo.png";
-import { Button, Note } from "./ui";
+import { Button, Card, Note, Title } from "./ui";
 import { SignIn } from "./signin/SignIn";
 import { ReviewQueue } from "./governance/ReviewQueue";
 import { ReviewPage } from "./governance/ReviewPage";
@@ -19,7 +19,18 @@ import { Today } from "./mdt/Today";
 
 const Pathways = lazy(() => import("./pathways").then((m) => ({ default: m.Pathways })));
 const Hazards = lazy(() => import("./governance/Hazards").then((m) => ({ default: m.Hazards })));
-const pathways = (me: Me) => <Suspense fallback={<p className="p-6 text-sm text-soft">Loading the rule editor…</p>}><Pathways me={me} /></Suspense>;
+const pathways = (me: Me) => !me.readsPathways ? <PathwaysElsewhere me={me} /> : <Suspense fallback={<p className="p-6 text-sm text-soft">Loading the rule editor…</p>}><Pathways me={me} /></Suspense>;
+
+/** An empty list here looked like lost work, so somebody outside Verada is told plainly. */
+const PathwaysElsewhere = ({ me }: { me: Me }) => (
+  <div className="max-w-2xl space-y-4 p-4 md:p-6">
+    <Title>Pathways</Title>
+    <Card className="space-y-2">
+      <p className="font-semibold">You cannot see pathways as {me.jobTitle}.</p>
+      <p>Nothing has been deleted. Your organisation does not have access to them.</p>
+    </Card>
+  </div>
+);
 
 interface Route {
   path: string; label: string; permission: Permission; element: ReactNode; fullWidth?: boolean;

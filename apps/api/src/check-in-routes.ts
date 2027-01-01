@@ -3,7 +3,7 @@
  * There is no way to publish one yet: the wording needs clinical review, and there is no patient app to send it to.
  */
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import { appendAudit, GovernanceError, requirePermission, RULE_OWNER_ORG, type Db, type Permission, type Queryable } from "@vtx/governance";
+import { appendAudit, canReadRules, GovernanceError, requirePermission, RULE_OWNER_ORG, type Db, type Permission, type Queryable } from "@vtx/governance";
 import { checkInProblems, checkInShapeProblem, virtualWardCheckIn, type CheckIn } from "@vtx/mod-02-pathways";
 import { canonicalSha256 } from "@vtx/rules-core";
 import type { Session } from "./auth.js";
@@ -31,7 +31,7 @@ export function registerCheckInRoutes(app: FastifyInstance, d: { db: Db; session
   const allow = (req: FastifyRequest, p: Permission) => {
     const { user } = d.sessionOf(req);
     requirePermission(user, p);
-    if (!user.orgIds.includes(RULE_OWNER_ORG)) throw new GovernanceError(404, "CHECK_IN_NOT_FOUND", "This check-in was not found.");
+    if (!(p === "rule:read" ? canReadRules(user) : user.orgIds.includes(RULE_OWNER_ORG))) throw new GovernanceError(404, "CHECK_IN_NOT_FOUND", "This check-in was not found.");
     return user;
   };
   /** Version 0 is the built-in example, before anyone has saved. */

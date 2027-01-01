@@ -3,6 +3,7 @@ import { expect, it } from "vitest";
 import { openPglite, permissionsOf, type ReleasePublisher } from "@vtx/governance";
 import { listMembers } from "@vtx/mod-01-mdt";
 import { DEMO_ROLES } from "../../portal/src/signin/roles.js";
+import { forEditor, fromEditor } from "../../portal/src/pathways/output-ids.js";
 import { buildApp } from "../src/app.js";
 import { DEV_STAFF } from "../src/auth.js";
 import { StubEhr } from "../src/ehr-stub.js";
@@ -21,6 +22,32 @@ it("gives every ready role one account with the same name, and no account to the
   for (const key of ["userId", "registration"] as const) expect(new Set(DEV_STAFF.map((s) => s[key])).size).toBe(DEV_STAFF.length);
   const emails = DEMO_ROLES.flatMap((r) => r.email ?? []);
   expect(new Set(emails).size).toBe(emails.length);
+});
+
+it("lets every clinic role read the pathways, and nobody from another organisation", async () => {
+  const outsider = { userId: "u-else", name: "Other Nurse", registration: "OTHER-2", jobTitle: "Nurse", orgIds: ["verada-health-cic"], roles: ["MDT_CLINICIAN" as const] };
+  const app = await buildApp({
+    releasedRulesDir: fileURLToPath(new URL("../../../rules/released", import.meta.url)), db: await openPglite(), publisher: {} as ReleasePublisher,
+    rp: { rpId: "localhost", origin: "http://localhost:5173" }, devSignIn: true, staff: [...DEV_STAFF, outsider],
+  });
+  for (const u of [...DEV_STAFF, outsider].filter((u) => permissionsOf(u).includes("rule:read"))) {
+    const r = await app.inject({ method: "POST", url: "/api/v1/auth/dev-sign-in", payload: { userId: u.userId } });
+    const sees = u !== outsider;
+    expect(r.json().readsPathways, u.userId).toBe(sees);
+    const cookies = { vtx_session: r.cookies[0]!.value };
+    expect((await app.inject({ url: "/api/v1/authored-pathways", cookies })).statusCode, u.userId).toBe(sees ? 200 : 404);
+    expect((await app.inject({ url: "/api/v1/check-ins/virtual-ward", cookies })).statusCode, u.userId).toBe(sees ? 200 : 404);
+    if (!sees) expect((await app.inject({ url: "/api/v1/pathways", cookies })).json()).toEqual([]);
+  }
+  await app.close();
+});
+
+it("hides dots in result column ids from the rule editor, and puts them back", () => {
+  const table = { hitPolicy: "first", inputs: [{ id: "in-patient.age" }], outputs: [{ id: "out-triage.redFlag", field: "triage.redFlag" }, { id: "out-tier", field: "tier" }], rules: [{ _id: "r.1", "in-patient.age": "< 16", "out-triage.redFlag": "true", "out-tier": "1" }] };
+  const shown = forEditor(table);
+  expect(shown.outputs.every((o) => !o.id.includes("."))).toBe(true);
+  expect(Object.values(shown.rules[0]!)).toEqual(Object.values(table.rules[0]!));
+  expect(fromEditor(shown)).toEqual(table);
 });
 
 it("adds the new people to a demo team saved by an earlier version, once, without adding work again", async () => {

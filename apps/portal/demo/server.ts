@@ -15,7 +15,7 @@ import { loadMdtDemo } from "../../api/src/mdt-demo";
 /** Change the number when the tables change, so nobody's browser opens an old layout. */
 const STORE = "vtx-demo-1";
 const WHO = "vtx-demo-who";
-/** Sees every menu entry. A first-time visitor starts at the sign-in screen and finds this account under "Other test accounts". */
+/** Sees every menu entry. A first-time visitor starts at the sign-in screen and finds this account under "Older test accounts". */
 const EVERYONE = { userId: "u-demo", name: "Demo user", registration: "GMC-0000009", jobTitle: "Can open every screen", orgIds: ["verada-clinics-ltd", "verada-health-ltd"], roles: ["PATHWAY_AUTHOR", "CSO_APPROVER", "MDT_COORDINATOR", "MDT_CLINICIAN"] } as (typeof DEV_STAFF)[number];
 
 /** Puts the demo user in the team, and starts a new shift for the same people each time the page opens. */
@@ -35,15 +35,22 @@ async function joinTeam(db: Db) {
 /** Releases are written to a signed Git repository on the server. Here the step is only recorded. */
 const publisher: ReleasePublisher = { publish: async () => ({ commit: crypto.randomUUID().replace(/-/g, "").padEnd(40, "0"), undo: async () => undefined, push: async () => undefined }) };
 
-/** Two tabs writing to one database would damage it, so the second one works in memory. */
-const firstTab = () => new Promise<boolean>((yes) => {
-  if (!navigator.locks) return yes(false);
-  void navigator.locks.request(STORE, { ifAvailable: true }, (lock) => { yes(!!lock); return lock ? new Promise<void>(() => undefined) : undefined; });
+/**
+ * Two tabs writing to one database would damage it, so only one tab opens it. The next tab waits and says so: starting
+ * it on an empty copy made saved pathways look lost. It carries on by itself when the first tab closes.
+ */
+const ourTurn = (onWait: () => void) => new Promise<void>((yes) => {
+  const slow = setTimeout(onWait, 1_500); // a refresh frees the database within this time
+  void navigator.locks.request(STORE, () => { clearTimeout(slow); yes(); return new Promise<void>(() => undefined); });
 });
 
-export async function startDemo() {
-  let db: Db;
-  try { db = await openPglite((await firstTab()) ? `idb://${STORE}` : undefined); } catch { db = await openPglite(); }
+/** `kept` is false when this browser cannot store anything, for example in some private windows. */
+export async function startDemo(onWait: () => void): Promise<{ kept: boolean }> {
+  let db: Db, kept = false;
+  if (navigator.locks) {
+    await ourTurn(onWait);
+    try { db = await openPglite(`idb://${STORE}`); kept = true; } catch (e) { console.error(e); db = await openPglite(); }
+  } else db = await openPglite();
   const ehr = new StubEhr();
   if (!DEV_STAFF.includes(EVERYONE)) DEV_STAFF.unshift(EVERYONE);
   const app = await buildApp({
@@ -68,4 +75,5 @@ export async function startDemo() {
     return new Response(JSON.stringify(payload ?? null), { status, headers: { "content-type": "application/json" } });
   };
   setInterval(() => { sweepQueues(db, new Date()).catch((e: Error) => console.error("MDT queue sweep:", e.message)); }, 60_000);
+  return { kept };
 }

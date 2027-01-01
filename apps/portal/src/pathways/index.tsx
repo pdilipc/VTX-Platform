@@ -14,6 +14,7 @@ import { OwnPathways } from "./authored/Home";
 import { AuthoredPage } from "./authored/AuthoredPage";
 import { browserStore, serverStore } from "./authored/store";
 import { FileMenu } from "./files/FileMenu";
+import { forEditor, fromEditor } from "./output-ids";
 import { RunPanel } from "./RunPanel";
 import { SafetyTests } from "./SafetyTests";
 import "./pathways.css";
@@ -165,6 +166,7 @@ export function Workspace({ pathway, engine, start, label, signed, readOnly = fa
   const loose = useMemo(() => unconnectedSteps(graph), [graph]);
   const next = governance?.next(edited);
   const trace = table && (run?.trace as Record<string, unknown> | undefined)?.[table.id as string];
+  const shown = useMemo(() => table && forEditor(table.content as object), [table]);
   const theme = { token: { colorPrimary: "#AE0070", colorInfo: "#AE0070", colorLink: "#AE0070", fontFamily: "var(--vtx-font)" } };
 
   return (
@@ -225,9 +227,9 @@ export function Workspace({ pathway, engine, start, label, signed, readOnly = fa
                     mode="business"
                     tableHeight="100%"
                     disabled={readOnly}
-                    value={table.content as never}
-                    onChange={(val) => !readOnly && editTable(table.id as string, val)}
-                    {...(trace ? { debug: { trace: trace as never, snapshot: table.content as never } } : {})}
+                    value={shown as never}
+                    onChange={(val) => !readOnly && editTable(table.id as string, fromEditor(val))}
+                    {...(trace ? { debug: { trace: trace as never, snapshot: shown as never } } : {})}
                   />
                 </div>
               </section>

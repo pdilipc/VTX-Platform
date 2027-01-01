@@ -6,7 +6,7 @@
 import { ZenEngine } from "@gorules/zen-engine";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import {
-  compareVersions, evidenceProblem, getVersion, GovernanceError, listVersions, liveVersion, recordVerification, requirePermission, saveDraft, submitForReview,
+  canReadRules, compareVersions, evidenceProblem, getVersion, GovernanceError, listVersions, liveVersion, recordVerification, requirePermission, saveDraft, submitForReview,
   type Db, type Permission, type RuleVersion, type StaffUser,
 } from "@vtx/governance";
 import { graphProblem, pathwayFor, runSafetyCases, unconnectedSteps, type SafetyReport } from "@vtx/mod-02-pathways";
@@ -29,9 +29,9 @@ export function registerPathwayRoutes(app: FastifyInstance, d: { db: Db; session
     return user;
   };
   /** 404 outside the owning organisation, so its rules are not revealed. */
-  const open = async (user: StaffUser, { ruleId, version }: Ref) => {
+  const open = async (user: StaffUser, { ruleId, version }: Ref, readOnly = false) => {
     const v = await getVersion(d.db, ruleId, version);
-    if (!user.orgIds.includes(v.ownerOrg)) throw new GovernanceError(404, "RULE_NOT_FOUND", `${ruleId} v${version} was not found.`);
+    if (!user.orgIds.includes(v.ownerOrg) && !(readOnly && canReadRules(user))) throw new GovernanceError(404, "RULE_NOT_FOUND", `${ruleId} v${version} was not found.`);
     return v;
   };
   const suiteFor = (ruleId: string) => {
@@ -49,13 +49,13 @@ export function registerPathwayRoutes(app: FastifyInstance, d: { db: Db; session
   app.get(base, async (req) => {
     const user = allow(req, "rule:read");
     const rows = await listVersions(d.db, ["DRAFT", "VERIFIED", "PENDING_CSO_REVIEW", "APPROVED_ACTIVE", "SUPERSEDED"]);
-    return rows.filter((v) => user.orgIds.includes(v.ownerOrg) && !v.pathwayContent) // written pathways have their own list
+    return rows.filter((v) => (user.orgIds.includes(v.ownerOrg) || canReadRules(user)) && !v.pathwayContent) // written pathways have their own list
       .sort((a, b) => a.ruleId.localeCompare(b.ruleId) || compareVersions(b.semanticVersion, a.semanticVersion)).map(summary);
   });
 
   app.get<{ Params: Ref }>(one, async (req) => {
     const user = allow(req, "rule:read");
-    const v = await open(user, req.params);
+    const v = await open(user, req.params, true);
     const live = await liveVersion(d.db, v.ruleId);
     const feedback = await d.db.query<{ notes: string; returnedBy: { name: string }; returnedAt: string }>(
       `SELECT notes, returned_by AS "returnedBy", returned_at AS "returnedAt" FROM review_feedback WHERE rule_id = $1 AND semantic_version = $2 ORDER BY returned_at DESC`, [v.ruleId, v.semanticVersion]);
