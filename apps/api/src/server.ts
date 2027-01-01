@@ -5,7 +5,7 @@ import { createDevReleaseRepo, GitReleasePublisher, openPglite, openPostgres } f
 import { sweepQueues } from "@vtx/mod-01-mdt";
 import { StubEhr } from "./ehr-stub.js";
 import { buildApp } from "./app.js";
-import { loadMdtDemo } from "./mdt-demo.js";
+import { loadMdtDemo, repeatDemoSignal } from "./mdt-demo.js";
 import { loadDemoData } from "./demo-data.js";
 import { loadExamplePathways } from "./authored-routes.js";
 
@@ -28,7 +28,7 @@ const publisher = new GitReleasePublisher({
 const ehr = new StubEhr(); // replaced by MOD-09
 const app = await buildApp({
   releasedRulesDir: env.VTX_RELEASED_RULES_DIR ?? join(root, "rules/released"),
-  db, publisher, devSignIn: true, ehr, draftRulesDir: join(root, "rules/drafts"),
+  db, publisher, devSignIn: true, ehr, repeatDemoSignal, draftRulesDir: join(root, "rules/drafts"),
   rp: { rpId: env.VTX_RP_ID ?? "localhost", origin: env.VTX_ORIGIN ?? "http://localhost:5173" },
 });
 await loadDemoData(db, join(root, "rules/drafts"));

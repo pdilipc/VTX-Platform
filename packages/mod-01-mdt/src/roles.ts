@@ -30,6 +30,9 @@ export const TEAM_ROLES = {
   // Home visits, from the V3.1 prototype.
   COMMUNITY_NURSE: { label: "Community nurse", registers: [{ regulator: "NMC" }], confirm: "The register shows a registered nurse, not a nursing associate" },
   HEALTHCARE_ASSISTANT: { label: "Healthcare assistant", registers: [] },
+  // Roles in the V3.1 prototype that MDT-FR-01 does not list.
+  PATHWAY_LEAD: { label: "Pathway lead", registers: [{ regulator: "GMC" }] },
+  MENTAL_HEALTH_PRACTITIONER: { label: "Mental health practitioner", registers: [{ regulator: "HCPC" }, { regulator: "NMC" }, { regulator: "GMC" }] },
   MDT_COORDINATOR: { label: "MDT and care coordinator", registers: [] },
 } as const satisfies Record<string, TeamRoleInfo>;
 
@@ -39,8 +42,11 @@ export const TEAM_ROLE_IDS = Object.keys(TEAM_ROLES) as TeamRole[];
 export const VISITING_ROLES: readonly TeamRole[] = ["COMMUNITY_NURSE", "HEALTHCARE_ASSISTANT"];
 export const roleInfo = (r: TeamRole): TeamRoleInfo => TEAM_ROLES[r];
 
-/** Same keys as PathwayDefinition.key in @vtx/mod-02-pathways. */
-export const PATHWAYS = { sleep: "Sleep and airway", "virtual-ward": "Virtual ward" } as const;
+/** The first two have rules in @vtx/mod-02-pathways, with the same key. The others come from the V3.1 prototype and have none yet. */
+export const PATHWAYS = {
+  sleep: "Sleep and airway", "virtual-ward": "Virtual ward", perioperative: "Perioperative", respiratory: "Respiratory", cardiovascular: "Cardiovascular",
+  "metabolic-renal": "Metabolic and Renal", "frailty-falls": "Frailty and Falls", neurorehab: "Neurorehabilitation", msk: "Musculoskeletal",
+} as const;
 export type PathwayKey = keyof typeof PATHWAYS;
 export const PATHWAY_IDS = Object.keys(PATHWAYS) as PathwayKey[];
 

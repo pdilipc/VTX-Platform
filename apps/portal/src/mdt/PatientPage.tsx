@@ -1,15 +1,19 @@
 /** #/patients/<reference>: one patient. Layout follows the patient page of the V3.1 prototype; everything shown is a stored record. */
 import { useEffect, useState, type ReactNode } from "react";
-import type { Alert, PatientCase, PatientEvent, PatientPage as Page } from "@vtx/mod-01-mdt";
+import type { Alert, NextHolder, PatientCase, PatientEvent, PatientPage as Page } from "@vtx/mod-01-mdt";
 import { TIERS } from "@vtx/mod-01-mdt/limits";
 import { ageOn, CARD_LABELS, LEVELS, noAllergy, showNhs } from "@vtx/mod-01-mdt/patient-card";
 import { CHECKS, ukDate, usable } from "@vtx/mod-01-mdt/readiness";
+import { RECORD_TABS, type RecordTab } from "@vtx/mod-01-mdt/record";
 import { PATHWAYS, TEAM_ROLES, type TeamRole } from "@vtx/mod-01-mdt/roles";
 import { TRACKS } from "@vtx/mod-01-mdt/tracks";
 import type { Me } from "../api";
 import { Button, Card, Chip, Loading, Note, useGet } from "../ui";
+import { CareLoop, DemoNext } from "./CareLoop";
 import { PatientForm } from "./PatientForm";
-import { PlanCard, PlanForm, type PlanData } from "./Plans";
+import { Custody } from "./Custody";
+import { ExamplePlan, Tables, Trend } from "./Record";
+import { PlanCard, PlanForm, StandardPlan, type PlanData } from "./Plans";
 import { TaskRow } from "./Queues";
 import { Rows, ukDay, ukTime, useAction, type Listed } from "./shared";
 
@@ -17,7 +21,8 @@ const link = "text-plum-600 underline underline-offset-2";
 const day = (d: string) => ukDay(`${d}T12:00:00Z`);
 
 const EVENTS: Record<string, string> = {
-  PATIENT_VIEWED: "Opened this page", PATIENT_ADDED: "Added the patient", PATIENT_CHANGED: "Changed the details",
+  CARE_LOOP_STEP: "Did a step of the care loop", CARE_LOOP_MESSAGE: "Wrote to the team on an episode",
+  PATIENT_VIEWED: "Opened this page", PATIENT_RECORD_SAVED: "Record loaded", EPISODE_ENDED: "Ended an episode", PATIENT_ADDED: "Added the patient", PATIENT_CHANGED: "Changed the details",
   MDT_TASK_CREATED: "Added a task", MDT_TASK_ROUTED: "Task offered to someone", MDT_TASK_NO_COVER: "Nobody could take a task", MDT_TASK_ACCEPTED: "Accepted a task",
   MDT_TASK_HANDED_BACK: "Handed a task back", MDT_TASK_DONE: "Finished a task", MDT_TASK_CANCELLED: "Task cancelled", MDT_TASK_REASSIGNED: "Gave a task to someone else",
   PATIENT_ALERT_RAISED: "Alert raised", PATIENT_ALERT_ESCALATED: "Alert passed to the next contact", ESCALATION_PLAN_SET: "Saved an escalation plan", ESCALATION_PLAN_BLOCKED: "Plan refused: outside the safety limits",
@@ -36,6 +41,7 @@ function Header({ d, onEdit }: { d: Page; onEdit: (() => void) | null }) {
       {onEdit && <Button kind="primary" onClick={onEdit}>Add details</Button>}</Card>
   );
   const plan = d.plans.find((p) => p.status === "ACTIVE");
+  const ward = c.pathways.some((p) => p.pathway === "virtual-ward");
   const roleOf = (roles: string[]) => roles.map((r) => TEAM_ROLES[r as TeamRole].label.toLowerCase()).join(", ");
   return (
     <Card>
@@ -53,7 +59,8 @@ function Header({ d, onEdit }: { d: Page; onEdit: (() => void) | null }) {
         <Fact label="Pathways">{c.pathways.map((p) => <span key={p.pathway} className="block"><b className="font-semibold">{PATHWAYS[p.pathway]}</b> {p.condition}</span>)}</Fact>
         <Fact label="Born">{day(c.bornOn)}</Fact>
         <Fact label="Care team">{d.careTeam.length ? d.careTeam.map((m) => <span key={m.memberId} className="block"><b className="font-semibold">{m.name}</b> {roleOf(m.roles)}</span>) : or("")}</Fact>
-        {!d.limited && <Fact label="Escalation plan">{plan ? <>Version {plan.plan.version}, review by {ukDay(plan.plan.reviewDueUtc)}</> : "None. The standard limits apply."}</Fact>}
+        {d.loop?.admitted && <Fact label="Monitoring ward"><b className="font-semibold">Infection monitoring ward</b> at home</Fact>}
+        {!d.limited && <Fact label="Escalation plan">{plan ? <>Version {plan.plan.version}, review by {ukDay(plan.plan.reviewDueUtc)}</> : d.record?.examplePlan ? "Version 2 from the prototype, not in force yet" : ward ? "No own plan. The standard ward limits apply." : "None. Not monitored by VTX."}</Fact>}
         {more && <>
           {(["phone", "address", "access", "communication", "nextOfKin", "gp"] as const).map((k) => <Fact key={k} label={CARD_LABELS[k]}>{or(c[k])}</Fact>)}
           <Fact label="Consent">Monitoring: {consent(c.consentMonitoring)}<br />Sharing with the GP: {consent(c.consentGpSharing)}</Fact>
@@ -113,32 +120,49 @@ function Plan({ d, me, onSaved }: { d: Page; me: Me; onSaved: () => Promise<unkn
   if (!rules.data || !team.data) return <Loading error={rules.error ?? team.error} />;
   const canSet = team.data.some((m) => m.userId === me.userId && m.roles.includes("VIRTUAL_WARD_MD"));
   const active = d.plans.filter((p) => p.status === "ACTIVE");
+  const ward = !!d.card?.pathways.some((p) => p.pathway === "virtual-ward");
   return (
     <div className="space-y-5">
       {act.problem}
       {editing && active[0] && <PlanForm from={active[0]} limits={rules.data.limits} team={team.data} act={act} onClose={() => setEditing(false)} />}
-      <Rows heading="Plan in force" count={active.length} empty="No plan yet. Alerts use the standard limits and the default contacts.">
+      {d.record?.examplePlan && <ExamplePlan p={d.record.examplePlan} />}
+      {!active.length && !d.record?.examplePlan && (ward ? <StandardPlan /> : (
+        <Card className="space-y-2">
+          <h2 className="font-semibold">No escalation plan</h2>
+          <p><b>! VTX is not monitoring this patient.</b> No readings are checked and no alert will be raised.</p>
+          <p className="text-sm text-soft">Escalation plans cover the virtual ward only for now. Urgent concerns reach the team as tasks, and through the sleep MDT.</p>
+        </Card>
+      ))}
+      {active.length > 0 && <Rows heading="Plan in force" count={active.length} empty="">
         {active.map((s) => <PlanCard key={s.planId} s={s} name={d.card?.name} startOpen older={d.plans.filter((o) => o.status === "SUPERSEDED" && o.plan.episodeId === s.plan.episodeId)} team={team.data!} canSet={canSet} onChange={() => setEditing(true)} />)}
-      </Rows>
-      {!active.length && canSet && <p className="text-sm"><a className={link} href="#/plans">Write a plan on the Escalation plans page</a></p>}
+      </Rows>}
+      {!active.length && ward && canSet && <p className="text-sm"><a className={link} href="#/plans">Write a plan on the Escalation plans page</a></p>}
     </div>
   );
 }
 
-const TABS = { summary: "Summary", plan: "Escalation plan", mdt: "Sleep MDT", activity: "Activity" } as const;
-type Tab = keyof typeof TABS;
+type Tab = "summary" | "plan" | "mdt" | "activity" | Exclude<RecordTab, "readings">;
+const TABS: Record<Tab, string> = { summary: "Summary", plan: "Escalation plan", session: RECORD_TABS.session, care: RECORD_TABS.care, medicines: RECORD_TABS.medicines, "mental-health": RECORD_TABS["mental-health"], rehab: RECORD_TABS.rehab, mdt: "Sleep MDT", activity: "Activity" };
+/** A tab with nothing behind it is not shown. */
+const hasTab = (d: Page, t: Tab) => (t === "mdt" ? d.cases.length > 0 : t in RECORD_TABS ? !!d.record?.tabs[t as RecordTab] : true);
 
 export function PatientPage({ patientRef, me }: { patientRef: string; me: Me }) {
   const { data: d, error, reload } = useGet<Page>(`/mdt/patients/${encodeURIComponent(patientRef)}`);
   const act = useAction(reload);
   const [tab, setTab] = useState<Tab>("summary");
   const [editing, setEditing] = useState(false);
+  const [sent, setSent] = useState<NextHolder | null>(null);
   useEffect(() => { const id = setInterval(() => void reload(), 30_000); return () => clearInterval(id); }, [reload]);
   const visiting = !me.permissions.includes("task:work");
   const back = <a className={`inline-flex min-h-11 items-center text-sm ${link}`} href={visiting ? "#/today" : "#/patients"}>{visiting ? "Back to Today" : "All patients"}</a>;
+  const recorded = sent && (error || !d?.loop?.holder?.mine) && <Note tone="ok"><span className="flex flex-wrap items-center gap-3">✓ Recorded. {sent.name ? `Now with ${sent.name}.` : "! Nobody can take the next step. Tell the MDT coordinator."}{!d?.loop || error ? <DemoNext next={sent} /> : null}</span></Note>;
+  // Visiting staff may not read the page once their visit is sent.
+  if (visiting && sent && error) return <div className="space-y-3">{back}{recorded}</div>;
   if (!d) return <div>{back}<Loading error={error} /></div>;
   const names = d.card ? { [d.patientRef]: d.card.name } : {};
   const level = LEVELS[d.level];
+  // The care loop shows its own step, so the list has only the rest.
+  const tasks = d.tasks.filter((t) => !t.loopStep || !d.loop);
   const waiting = d.cases.filter((c) => !c.decision);
   return (
     <div className="space-y-5">
@@ -148,23 +172,30 @@ export function PatientPage({ patientRef, me }: { patientRef: string; me: Me }) 
       {error && <Note tone="bad">This page may be out of date. {error}</Note>}
       {act.problem}
       {!d.limited && !editing && <div role="group" aria-label="Parts of the record" className="flex flex-wrap gap-x-6 border-b border-line">
-        {(Object.keys(TABS) as Tab[]).map((t) => <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)}
+        {(Object.keys(TABS) as Tab[]).filter((t) => hasTab(d, t)).map((t) => <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)}
           className={`-mb-px min-h-11 border-b-2 text-sm ${tab === t ? "border-plum-600 font-semibold text-plum-600" : "border-transparent text-soft hover:text-ink"}`}>{TABS[t]}</button>)}
       </div>}
       {!editing && tab === "summary" && <>
-        {d.level !== "NONE" && <Note tone={level.tone}><b>{level.icon} {level.label}.</b> {d.why}</Note>}
-        <Rows heading={d.limited ? "Your visits" : "Needs action"} count={d.tasks.length} empty={waiting.length ? "No tasks are open for this patient." : "Nothing is open for this patient."}>
-          {d.tasks.map((t) => <TaskRow key={t.taskId} t={t} names={names} alert={d.alerts.find((a) => a.taskId === t.taskId)} mine={d.myMemberId !== null && t.ownerId === d.myMemberId} coordinator={false} team={[]} act={act} />)}
+        {recorded}
+        {d.loop && <CareLoop d={d} act={act} onSent={setSent} onTab={setTab} />}
+        {d.level !== "NONE" && (!d.loop || d.loop.phase === "CLOSED") && <Note tone={level.tone}><b>{level.icon} {level.label}.</b> {d.why}</Note>}
+        <Rows heading={d.limited ? "Your visits" : d.loop ? "Other work for this patient" : "Needs action"} count={tasks.length} empty={waiting.length ? "No tasks are open for this patient." : "Nothing is open for this patient."}>
+          {tasks.map((t) => <TaskRow key={t.taskId} t={t} names={names} alert={d.alerts.find((a) => a.taskId === t.taskId)} mine={d.myMemberId !== null && t.ownerId === d.myMemberId} coordinator={false} team={[]} act={act} />)}
         </Rows>
         {waiting.length > 0 && <Cases cases={waiting} heading="Waiting for the sleep MDT" />}
+        {d.custody.some((c) => !c.outcome && !c.now.length) && <Note tone="warn"><b>! Nobody is responsible for the next step.</b> <button type="button" className={link} onClick={() => setTab("activity")}>See who did what</button></Note>}
+        {!!d.record?.facts.length && <Card><dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-4">{d.record.facts.map((f) => <Fact key={f.label} label={f.label}>{f.text}</Fact>)}</dl></Card>}
         <Readings alerts={d.alerts} />
+        {d.record?.trend && <Trend t={d.record.trend} />}
+        <Tables list={d.record?.tabs.readings} />
         <Results cases={d.cases} />
         {d.done.length > 0 && <Rows heading="Done" count={d.done.length} empty="">{d.done.map((t) => <li key={t.taskId} className="py-3 text-sm"><b className="font-semibold">{t.title}</b><span className="block">{t.closingNote}</span><span className="block text-soft">{ukTime(t.closedAtUtc!)}</span></li>)}</Rows>}
       </>}
+      {!editing && tab in RECORD_TABS && <Tables list={d.record?.tabs[tab as RecordTab]} />}
       {!editing && tab === "plan" && <Plan d={d} me={me} onSaved={reload} />}
       {!editing && tab === "mdt" && <Cases cases={d.cases} />}
-      {!editing && tab === "activity" && <Card><h2 className="font-semibold">Activity</h2><p className="mt-1 text-sm text-soft">The newest 50 events, including who opened this page.</p>
-        <ul className="mt-2 divide-y divide-line text-sm">{d.activity.map((e, i) => <li key={i} className="grid gap-x-4 py-2 sm:grid-cols-[11rem_minmax(0,1fr)_14rem]"><span className="text-soft">{ukTime(e.atUtc)}</span><span>{eventName(e)}</span><span className="text-soft">{e.by}</span></li>)}</ul></Card>}
+      {!editing && tab === "activity" && <><Custody d={d} act={act} /><Card><h2 className="font-semibold">Activity</h2><p className="mt-1 text-sm text-soft">The newest 50 events, including who opened this page.</p>
+        <ul className="mt-2 divide-y divide-line text-sm">{d.activity.map((e, i) => <li key={i} className="grid gap-x-4 py-2 sm:grid-cols-[11rem_minmax(0,1fr)_14rem]"><span className="text-soft">{ukTime(e.atUtc)}</span><span>{eventName(e)}</span><span className="text-soft">{e.by}</span></li>)}</ul></Card></>}
     </div>
   );
 }

@@ -2,8 +2,9 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { GovernanceError, permissionsOf, requirePermission, type Db, type Queryable, type StaffUser } from "@vtx/governance";
 import {
-  acceptTask, addMember, advanceAlerts, guardrails, listPlans, readBoard, setPlan, assignTask, cancelTask, completeTask, createTask, handBack, listMembers, lockQueues, PATHWAY_IDS, recordCheck,
+  acceptTask, endEpisode, addMember, advanceAlerts, guardrails, listPlans, readBoard, setPlan, assignTask, cancelTask, completeTask, createTask, handBack, listMembers, lockQueues, PATHWAY_IDS, recordCheck,
   REGULATORS, registrationState, routeWaiting, setDuty, TEAM_ROLE_IDS, updateMember, TIER_IDS, addCase, askUrgentReview, decide, readCase, recordAssessment, refreshAdvice, TRACK_IDS, type Answers, type DecisionInput, type Recommender, listPatients, patientNames, readPatient, savePatient, SEXES, CARD_TEXT, type PatientCard, CHECK_CODES, QUALITY_IDS, readMdtList, recordResult, withdrawCase, type CaseInput, type ResultInput, type MemberInput, type PlanInput, type TaskInput,
+  actOnLoop, sendLoopMessage, BLOOD_BANDS, BLOOD_TESTS, DEVICES, DISMISS_REASONS, GP_OUTCOMES, VITAL_RANGES, type ActKind, type LoopAct,
 } from "@vtx/mod-01-mdt";
 import type { EhrAdapter } from "@vtx/contracts";
 import type { Session } from "./auth.js";
@@ -140,6 +141,42 @@ export function registerMdtRoutes(app: FastifyInstance, d: { db: Db; staff: Staf
   }), async (req) => {
     const { user, orgId } = who(req);
     return savePatient(d.db, user, orgId, req.body, d.now());
+  });
+
+  app.post<Id & { Body: { episodeRef: string; note: string } }>(`${base}/patients/:id/end-episode`, body({ episodeRef: text(60), note: text() }), async (req) => {
+    const { user, orgId } = who(req);
+    await d.db.tx((q) => endEpisode(q, user, orgId, req.params.id, req.body.episodeRef, req.body.note, d.now()));
+    return { ok: true };
+  });
+
+  // The care loop: one address for each step, so each has its own list of allowed fields.
+  const devices = Object.keys(DEVICES), number = { type: "number" }, confirmed = { type: "array", maxItems: 10, items: text(200) };
+  const assign = { memberId: text(100), dueAt: instant, note: text() };
+  const steps: Record<ActKind, Record<string, unknown>> = {
+    DECIDE: { decision: oneOf(["REVIEW", "URGENT", "DISMISS"]), reason: { type: ["string", "null"], enum: [...Object.keys(DISMISS_REASONS), null] }, note: text() },
+    ASSIGN_CHECK: { ...assign, devices: { type: "array", maxItems: 10, items: oneOf(devices) } },
+    CHECK: {
+      vitals: { type: "object", additionalProperties: false, required: [...Object.keys(VITAL_RANGES), "spo2Scale", "oxygen", "consciousness"], properties: { ...Object.fromEntries(Object.keys(VITAL_RANGES).map((k) => [k, number])), spo2Scale: { type: "integer", enum: [1, 2] }, oxygen: { type: "boolean" }, consciousness: oneOf(["ALERT", "CVPU"]) } },
+      deviceResults: { type: "object", additionalProperties: false, properties: Object.fromEntries(devices.map((k) => [k, text(500)])) }, confirmed, note: text(),
+    },
+    NO_ACTION: { note: text() }, ASSIGN_BLOODS: assign, SKIP_BLOODS: { note: text() },
+    BLOODS: { bloods: { type: "object", additionalProperties: false, required: Object.keys(BLOOD_TESTS), properties: Object.fromEntries(Object.keys(BLOOD_TESTS).map((k) => [k, { type: ["number", "null"], minimum: 0, maximum: 5000 }])) }, band: oneOf(Object.keys(BLOOD_BANDS)), confirmed, note: text() },
+    SBAR: { situation: text(), background: text(), assessment: text(), recommendation: text(), respondBy: instant, admit: { type: "boolean" } },
+    GP: { outcome: oneOf(GP_OUTCOMES), newMedicine: { type: "boolean" }, note: text() },
+    PHARMACY: { confirmed, note: text() }, ACK: { note: text() }, RED_FLAG: { note: text() },
+  };
+  for (const [kind, properties] of Object.entries(steps)) {
+    app.post<Id & { Body: { episodeRef: string; seen: number } & Record<string, unknown> }>(`${base}/patients/:id/loop/${kind}`, body({ episodeRef: text(60), seen: { type: "integer", minimum: 1 }, ...properties }), async (req) => {
+      const { user, orgId } = who(req);
+      const { episodeRef, seen, ...act } = req.body;
+      const next = await d.db.tx((q) => actOnLoop(q, user, orgId, req.params.id, episodeRef, seen, { kind, ...act } as unknown as LoopAct, d.now()));
+      return { next };
+    });
+  }
+  app.post<Id & { Body: { episodeRef: string; to: string | null; text: string } }>(`${base}/patients/:id/loop-messages`, body({ episodeRef: text(60), to: { type: ["string", "null"], maxLength: 100 }, text: text() }), async (req) => {
+    const { user, orgId } = who(req);
+    await d.db.tx((q) => sendLoopMessage(q, user, orgId, req.params.id, req.body.episodeRef, req.body.to, req.body.text, !permissionsOf(user).includes("task:work"), d.now()));
+    return { ok: true };
   });
 
   app.get(`${base}/list`, async (req) => {

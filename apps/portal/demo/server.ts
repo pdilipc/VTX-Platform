@@ -10,7 +10,7 @@ import { DEV_STAFF } from "../../api/src/auth";
 import { loadExamplePathways } from "../../api/src/authored-routes";
 import { loadDemoData } from "../../api/src/demo-data";
 import { StubEhr } from "../../api/src/ehr-stub";
-import { loadMdtDemo } from "../../api/src/mdt-demo";
+import { loadMdtDemo, repeatDemoSignal } from "../../api/src/mdt-demo";
 
 /** Change the number when the tables change, so nobody's browser opens an old layout. */
 const STORE = "vtx-demo-1";
@@ -54,7 +54,7 @@ export async function startDemo(onWait: () => void): Promise<{ kept: boolean }> 
   const ehr = new StubEhr();
   if (!DEV_STAFF.includes(EVERYONE)) DEV_STAFF.unshift(EVERYONE);
   const app = await buildApp({
-    releasedRulesDir: "rules/released", draftRulesDir: "rules/drafts", db, publisher, devSignIn: true, ehr,
+    releasedRulesDir: "rules/released", draftRulesDir: "rules/drafts", db, publisher, devSignIn: true, ehr, repeatDemoSignal,
     rp: { rpId: location.hostname, origin: location.origin },
   }) as unknown as { answer(method: string, url: string, body: unknown): Promise<{ status: number; payload: unknown }> };
   await loadDemoData(db, "rules/drafts");

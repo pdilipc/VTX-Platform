@@ -11,6 +11,8 @@
     "./readiness": { "types": "./dist/readiness.d.ts", "default": "./dist/readiness.js" },
     "./tracks": { "types": "./dist/tracks.d.ts", "default": "./dist/tracks.js" },
     "./patient-card": { "types": "./dist/patient-card.d.ts", "default": "./dist/patient-card.js" },
+    "./loop-model": { "types": "./dist/loop-model.d.ts", "default": "./dist/loop-model.js" },
+    "./record": { "types": "./dist/record.d.ts", "default": "./dist/record.js" },
     "./roles": { "types": "./dist/roles.d.ts", "default": "./dist/roles.js" }
   },
   "scripts": {

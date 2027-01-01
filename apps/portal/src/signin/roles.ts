@@ -26,11 +26,11 @@ export const DEMO_ROLES: DemoRole[] = [
 
   { group: "specialist", state: "READY", role: "Respiratory Lead", name: "Dr F. Hussain", email: "f.hussain@verada.example", userId: "u-hussain", about: "Consultant. Chairs the Respiratory MDT. Sleep MDT is ready now." },
   { group: "specialist", state: "READY", role: "Respiratory Nurse", name: "L. Hughes RN", email: "l.hughes@verada.example", userId: "u-hughes", about: "Respiratory caseload. Sleep MDT is ready now." },
-  { group: "specialist", state: "NOT_BUILT", role: "Neurorehab Lead", name: "Dr L. Osei", email: "l.osei@verada.example", about: "Consultant. Chairs the Neurorehabilitation MDT." },
-  { group: "specialist", state: "NOT_BUILT", role: "Neurorehab Nurse", name: "J. Patel RN", email: "j.patel@verada.example", about: "Neurorehabilitation caseload." },
-  { group: "specialist", state: "NOT_BUILT", role: "OT, recoveriX technician", name: "M. Clarke", email: "m.clarke@verada.example", about: "Runs recoveriX sessions at home, supervised by Dr L. Osei." },
-  { group: "specialist", state: "NOT_BUILT", role: "Cardiovascular Lead", name: "Dr P. Mehta", email: "p.mehta@verada.example", about: "Consultant. Chairs the Cardiovascular MDT." },
-  { group: "specialist", state: "NOT_BUILT", role: "Cardiovascular Nurse", name: "M. Evans RN", email: "m.evans@verada.example", about: "Cardiovascular caseload." },
+  { group: "specialist", state: "READY", role: "Neurorehab Lead", name: "Dr L. Osei", email: "l.osei@verada.example", userId: "u-osei", about: "Consultant. Arthur B. and the therapy decisions are ready now. Their MDT comes next." },
+  { group: "specialist", state: "READY", role: "Neurorehab Nurse", name: "J. Patel RN", email: "j.patel@verada.example", userId: "u-jpatel", about: "Neurorehabilitation caseload." },
+  { group: "specialist", state: "READY", role: "OT, recoveriX technician", name: "M. Clarke", email: "m.clarke@verada.example", userId: "u-clarke", about: "Runs recoveriX sessions at home, supervised by Dr L. Osei." },
+  { group: "specialist", state: "READY", role: "Cardiovascular Lead", name: "Dr P. Mehta", email: "p.mehta@verada.example", userId: "u-mehta", about: "Consultant. Patients and tasks are ready now. Their MDT comes next." },
+  { group: "specialist", state: "READY", role: "Cardiovascular Nurse", name: "M. Evans RN", email: "m.evans@verada.example", userId: "u-evans", about: "Cardiovascular caseload." },
   { group: "specialist", state: "PLANNED", role: "Perioperative and ESD Lead", about: "Early supported discharge and post-surgical step-down." },
   { group: "specialist", state: "PLANNED", role: "Metabolic and Longevity Lead", about: "Endocrine, cardiometabolic and preventive care, years 3 to 5." },
 

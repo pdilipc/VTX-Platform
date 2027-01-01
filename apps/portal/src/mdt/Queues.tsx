@@ -52,15 +52,16 @@ export function TaskRow({ t, names, alert, mine, coordinator, team, act }: { t: 
       meta={<><span className="block">Due {ukTime(t.dueAtUtc)}</span><span className="block text-soft">{owner}</span></>}
       action={accept && <Button kind="primary" disabled={act.busy} onClick={() => void send("accept")}>{accept}</Button>}>
       <p className="text-soft">{t.episodeRef} · {PATHWAYS[t.pathway]} · {t.routingReason}</p>
-      {names[t.patientRef] && !onPatientPage && <p><a className="text-plum-600 underline underline-offset-2" href={patientLink(t.patientRef)}>Open {names[t.patientRef]}'s page</a></p>}
+      {t.loopStep && <p><a className="text-plum-600 underline underline-offset-2" href={patientLink(t.patientRef)}>Do this step on the patient's page</a></p>}
+      {!t.loopStep && names[t.patientRef] && !onPatientPage && <p><a className="text-plum-600 underline underline-offset-2" href={patientLink(t.patientRef)}>Open {names[t.patientRef]}'s page</a></p>}
       {t.notes.map((n) => <p key={n.atUtc}>{n.kind === "MOVED" ? "Moved" : "Handed back"} by {n.by}: {n.text}</p>)}
       {alert && <AlertDetail a={alert} />}
       {t.caseId && <p><a className="text-plum-600 underline underline-offset-2" href={`#/mdt/${t.caseId}`}>{hold ? "Record the results on the case" : "Open the case"}</a>{hold && ". This task then closes by itself."}</p>}
       <div className="flex flex-wrap gap-2">
-        {mine && t.status === "ACCEPTED" && !hold && <Button kind="primary" onClick={() => setForm("complete")}>Complete</Button>}
+        {mine && t.status === "ACCEPTED" && !hold && !t.loopStep && <Button kind="primary" onClick={() => setForm("complete")}>Complete</Button>}
         {mine && <Button onClick={() => setForm("hand-back")}>Hand back</Button>}
         {coordinator && <Button onClick={() => setForm("assign")}>Give to someone</Button>}
-        {coordinator && !t.alertId && !hold && <Button onClick={() => setForm("cancel")}>Cancel task</Button>}
+        {coordinator && !t.alertId && !hold && !t.loopStep && <Button onClick={() => setForm("cancel")}>Cancel task</Button>}
       </div>
       {form === "complete" && <NoteForm {...note} label="What was done?" action="Mark as done" onSubmit={(n) => void send("complete", { note: n })} />}
       {form === "hand-back" && <NoteForm {...note} label="Why are you handing this back?" action="Hand back" onSubmit={(n) => void send("hand-back", { note: n })} />}
@@ -94,21 +95,25 @@ const List = ({ heading, sub, items, empty, ...row }: { heading: string; sub?: s
   </Rows>
 );
 
-function NewTask({ act, onClose }: { act: Act; onClose: () => void }) {
-  const [f, set] = useState({ patientRef: "", episodeRef: "", title: "", role: "" as TeamRole | "", pathway: "" as PathwayKey | "", priority: "" as "URGENT" | "ROUTINE" | "", dueAt: "" });
+const NEW = { patientRef: "", episodeRef: "", title: "", role: "" as TeamRole | "", pathway: "" as PathwayKey | "", priority: "" as "URGENT" | "ROUTINE" | "", dueAt: "" };
+/** `start` is given when the next step of an episode is passed on: the patient and episode are then fixed. */
+export function NewTask({ act, onClose, start }: { act: Act; onClose: () => void; start?: Partial<typeof NEW> }) {
+  const [f, set] = useState({ ...NEW, ...start });
   const on = (k: keyof typeof f) => (e: { target: { value: string } }) => set({ ...f, [k]: e.target.value });
   const submit = () => act.run(() => post("/mdt/tasks", { ...f, dueAt: new Date(f.dueAt).toISOString() })).then((ok) => { if (ok) onClose(); });
   return (
-    <Card><h2 className="font-semibold">New task</h2>
+    <Card><h2 className="font-semibold">{start ? "Pass to the next person" : "New task"}</h2>
       <form className="mt-3 grid gap-4 md:grid-cols-2" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+        {!start && <>
         <Field label="Patient reference (made-up patients only)"><input required className={field} maxLength={60} value={f.patientRef} onChange={on("patientRef")} /></Field>
         <Field label="Episode reference"><input required className={field} maxLength={60} value={f.episodeRef} onChange={on("episodeRef")} /></Field>
+        </>}
         <div className="md:col-span-2"><Field label="What is needed?"><input required className={field} maxLength={300} value={f.title} onChange={on("title")} /></Field></div>
         <Field label="Role that should do it"><select required className={field} value={f.role} onChange={on("role")}><option value="">Choose…</option>{Object.entries(TEAM_ROLES).map(([id, r]) => <option key={id} value={id}>{r.label}</option>)}</select></Field>
         <Field label="Pathway"><select required className={field} value={f.pathway} onChange={on("pathway")}><option value="">Choose…</option>{Object.entries(PATHWAYS).map(([id, l]) => <option key={id} value={id}>{l}</option>)}</select></Field>
         <Field label="Priority"><select required className={field} value={f.priority} onChange={on("priority")}><option value="">Choose…</option><option value="URGENT">Urgent</option><option value="ROUTINE">Routine</option></select></Field>
         <Field label="Due (this computer's time)"><input required type="datetime-local" className={field} value={f.dueAt} onChange={on("dueAt")} /></Field>
-        <div className="flex gap-2 md:col-span-2"><Button kind="primary" type="submit" disabled={act.busy}>Add and route</Button><Button onClick={onClose}>Close</Button></div>
+        <div className="flex gap-2 md:col-span-2"><Button kind="primary" type="submit" disabled={act.busy}>{start ? "Pass it on" : "Add and route"}</Button><Button onClick={onClose}>Close</Button></div>
       </form>
     </Card>
   );

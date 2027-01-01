@@ -13,7 +13,7 @@ export interface TaskNote { atUtc: string; by: string; kind: "HANDED_BACK" | "MO
 export interface Task {
   taskId: string; orgId: string; patientRef: string; episodeRef: string; title: string; role: TeamRole; pathway: PathwayKey;
   priority: "URGENT" | "ROUTINE"; dueAtUtc: string; status: TaskStatus; ownerId: string | null; routingReason: string; handedBackBy: string[]; notes: TaskNote[];
-  preferredId: string | null; alertId: string | null; /** The MDT case it belongs to. */ caseId: string | null; createdBy: { name: string }; createdAtUtc: string; acceptedAtUtc: string | null; closedAtUtc: string | null; closingNote: string | null;
+  preferredId: string | null; alertId: string | null; /** The MDT case it belongs to. */ caseId: string | null; /** The care loop step it belongs to. */ loopStep: string | null; createdBy: { name: string }; createdAtUtc: string; acceptedAtUtc: string | null; closedAtUtc: string | null; closingNote: string | null;
 }
 export interface QueuedTask extends Task { ownerName: string | null; attention: Attention[]; ownerUnavailable: Unavailable | null; canTake: boolean }
 
@@ -21,11 +21,15 @@ type Row = Record<string, unknown>;
 export const toTask = (r: Record<string, any>): Task => ({
   taskId: r.task_id, orgId: r.org_id, patientRef: r.patient_ref, episodeRef: r.episode_ref, title: r.title, role: r.role, pathway: r.pathway,
   priority: r.priority, dueAtUtc: iso(r.due_at)!, status: r.status, ownerId: r.owner_id, routingReason: r.routing_reason, handedBackBy: r.handed_back_by, notes: r.notes,
-  preferredId: r.preferred_id, alertId: r.alert_id, caseId: r.case_id, createdBy: r.created_by, createdAtUtc: iso(r.created_at)!, acceptedAtUtc: iso(r.accepted_at), closedAtUtc: iso(r.closed_at), closingNote: r.closing_note,
+  preferredId: r.preferred_id, alertId: r.alert_id, caseId: r.case_id, loopStep: r.loop_step, createdBy: r.created_by, createdAtUtc: iso(r.created_at)!, acceptedAtUtc: iso(r.accepted_at), closedAtUtc: iso(r.closed_at), closingNote: r.closing_note,
 });
 /** Held MDT cases: the task closes itself when the results are recorded, so nobody can clear a hold by hand. */
 const refuseHold = (t: Task) => {
   if (t.caseId && HOLD_ROLES.some((r) => r === t.role)) throw refuse(409, "HOLD_TASK", "This closes by itself when the missing results are recorded on the MDT list.");
+};
+/** A care loop moves only when its step is recorded on the patient's page, so nobody can clear one from a list. */
+const refuseLoop = (t: Task) => {
+  if (t.loopStep) throw refuse(409, "LOOP_TASK", "Record this step on the patient's page.");
 };
 const isOpen = (t: Task) => t.status !== "DONE" && t.status !== "CANCELLED";
 
@@ -51,8 +55,8 @@ async function loads(q: Queryable, orgId: string): Promise<Map<string, Load>> {
 const signature = (a: StaffUser | System) => "system" in a ? { name: a.system } : { userId: a.userId, name: a.name, registration: a.registration };
 const subject = (t: Task) => ({ taskId: t.taskId, patientRef: t.patientRef, episodeRef: t.episodeRef });
 
-async function route(q: Queryable, actor: StaffUser | { system: string }, t: Task, now: Date): Promise<Task> {
-  const { memberId, reason } = chooseMember(await listMembers(q, t.orgId), t, await loads(q, t.orgId), t.handedBackBy, now, t.preferredId);
+async function route(q: Queryable, actor: StaffUser | { system: string }, t: Task, now: Date, preferredWhy?: string): Promise<Task> {
+  const { memberId, reason } = chooseMember(await listMembers(q, t.orgId), t, await loads(q, t.orgId), t.handedBackBy, now, t.preferredId, preferredWhy);
   await q.query(
     "UPDATE mdt_tasks SET owner_id=$2, status=$3, routing_reason=$4, assigned_at=$5, accepted_at=NULL WHERE task_id=$1",
     [t.taskId, memberId, memberId ? "OFFERED" : "NO_COVER", reason, memberId ? now.toISOString() : null]);
@@ -74,20 +78,20 @@ export async function createTask(q: Queryable, actor: StaffUser, orgId: string, 
 export type System = { system: string };
 
 /** Adds and routes a task. The caller has checked permission and holds the queue lock. */
-export async function insertTask(q: Queryable, actor: StaffUser | System, orgId: string, input: TaskInput, now: Date, extra: { alertId?: string; caseId?: string; preferredId?: string | null } = {}): Promise<Task> {
+export async function insertTask(q: Queryable, actor: StaffUser | System, orgId: string, input: TaskInput, now: Date, extra: { alertId?: string; caseId?: string; preferredId?: string | null; preferredWhy?: string; loopStep?: string } = {}): Promise<Task> {
   const [patientRef, episodeRef, title] = [input.patientRef, input.episodeRef, input.title].map((s) => s.trim()) as [string, string, string];
   if (!patientRef || !episodeRef || !title) throw refuse(400, "DETAILS_NEEDED", "Enter the patient reference, the episode and what is needed.");
   const due = new Date(input.dueAt);
   if (!(due > now)) throw refuse(400, "BAD_DATE", "The due time must be in the future.");
   const id = `tsk-${randomUUID()}`;
   await q.query(
-    `INSERT INTO mdt_tasks (task_id, org_id, patient_ref, episode_ref, title, role, pathway, priority, due_at, status, routing_reason, created_by, created_at, alert_id, preferred_id, case_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'NO_COVER','Not routed yet.',$10::text::jsonb,$11,$12,$13,$14)`,
+    `INSERT INTO mdt_tasks (task_id, org_id, patient_ref, episode_ref, title, role, pathway, priority, due_at, status, routing_reason, created_by, created_at, alert_id, preferred_id, case_id, loop_step)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'NO_COVER','Not routed yet.',$10::text::jsonb,$11,$12,$13,$14,$15)`,
     [id, orgId, patientRef, episodeRef, title, input.role, input.pathway, input.priority, due.toISOString(),
-      JSON.stringify(signature(actor)), now.toISOString(), extra.alertId ?? null, extra.preferredId ?? null, extra.caseId ?? null]);
+      JSON.stringify(signature(actor)), now.toISOString(), extra.alertId ?? null, extra.preferredId ?? null, extra.caseId ?? null, extra.loopStep ?? null]);
   const t = await reread(q, id);
   await appendAudit(q, { type: "MDT_TASK_CREATED", orgId, actor, subject: subject(t), detail: { role: t.role, pathway: t.pathway, priority: t.priority, dueAtUtc: t.dueAtUtc } });
-  return route(q, actor, t, now);
+  return route(q, actor, t, now, extra.preferredWhy);
 }
 
 /**
@@ -166,6 +170,7 @@ export async function completeTask(q: Queryable, actor: StaffUser, orgId: string
   const t = await getOpen(q, orgId, taskId);
   if (t.ownerId !== me.memberId || t.status !== "ACCEPTED") throw refuse(403, "NOT_YOURS", "Accept the task before you complete it.");
   refuseHold(t);
+  refuseLoop(t);
   // Finishing work after a shift ends is normal; doing it without a clear registration, or after losing the role, is not.
   const blocked = whyNot({ ...me, onDutyUntilUtc: new Date(now.getTime() + 1).toISOString() }, t, now);
   if (blocked) throw refuse(403, blocked, `You cannot complete this task: ${WHY[blocked]}.`);
@@ -178,6 +183,7 @@ export async function cancelTask(q: Queryable, actor: StaffUser, orgId: string, 
   const t = await getOpen(q, orgId, taskId);
   if (t.alertId) throw refuse(409, "ALERT_TASK", "A patient alert cannot be cancelled. A clinician has to accept it and record what was done.");
   refuseHold(t);
+  refuseLoop(t);
   return close(q, actor, t, "CANCELLED", needNote(reason, "Say why this is being cancelled."), now);
 }
 

@@ -56,7 +56,7 @@ export function Patients() {
                       <span className="block text-soft">{p.card ? `${ageOn(p.card.bornOn, today)} years` : "Details not added yet"}</span>{p.card && <span className="block whitespace-nowrap text-soft">{p.patientRef}</span>}
                     </td>
                     <td className={`${cell} block py-1 md:table-cell md:py-3`}>{p.level === "NONE" ? <span className="text-soft">{l.label}</span> : <Chip tone={l.tone}>{l.icon} {l.label}</Chip>}{p.why && <span className="mt-1 block max-w-56 text-soft">{p.why}</span>}</td>
-                    <td className={`${cell} block py-1 md:table-cell md:py-3`}>{p.card?.pathways.map((x) => <span key={x.pathway} className="block">{x.condition}</span>)}</td>
+                    <td className={`${cell} block py-1 md:table-cell md:py-3`}>{[...new Set(p.card?.pathways.map((x) => x.condition))].map((x) => <span key={x} className="block">{x}</span>)}</td>
                     <td className={`${cell} block py-1 md:table-cell md:py-3`}>{p.measures.map((r) => <span key={r.code} className="block">{CHECKS[r.code].label}: {usable(r) === null ? "not usable" : `${r.value}${CHECKS[r.code].unit === "%" ? "%" : ""}`}</span>)}</td>
                     <td className={`${cell} block py-1 md:table-cell md:py-3`}>{p.next ? <><span className="block">{p.next.title}</span>{p.next.dueAtUtc && <span className="block text-soft">Due {ukTime(p.next.dueAtUtc)}</span>}</> : <span className="text-soft">Nothing open</span>}</td>
                   </tr>

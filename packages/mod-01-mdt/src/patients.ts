@@ -7,6 +7,9 @@ import { listPlans, type StoredPlan } from "./plans.js";
 import { assess, ukDate, type Assessment, type CheckCode, type Result } from "./readiness.js";
 import { resultsFor } from "./mdt-list.js";
 import { lockQueues, toTask, viewTasks, type QueuedTask, type Task } from "./tasks.js";
+import { custodyOf, endedEpisodes, recordsOf, type CustodyChain } from "./custody.js";
+import { openLoops, readLoop, type LoopView } from "./loop.js";
+import type { PatientRecord } from "./record.js";
 import { iso, listMembers, refuse } from "./team.js";
 
 type Row = Record<string, any>;
@@ -53,7 +56,7 @@ export const savePatient = (db: Db, actor: StaffUser, orgId: string, input: { pa
 async function usedRefs(q: Queryable, orgId: string): Promise<Set<string>> {
   const rows = await q.query<{ patient_ref: string }>(
     `SELECT patient_ref FROM mdt_patients WHERE org_id=$1 UNION SELECT patient_ref FROM mdt_tasks WHERE org_id=$1 UNION SELECT patient_ref FROM mdt_cases WHERE org_id=$1
-     UNION SELECT patient_ref FROM mdt_alerts WHERE org_id=$1 UNION SELECT plan->>'patientId' FROM mdt_escalation_plans WHERE org_id=$1`, [orgId]);
+     UNION SELECT patient_ref FROM mdt_alerts WHERE org_id=$1 UNION SELECT plan->>'patientId' FROM mdt_escalation_plans WHERE org_id=$1 UNION SELECT patient_ref FROM mdt_patient_records WHERE org_id=$1`, [orgId]);
   return new Set(rows.map((r) => r.patient_ref));
 }
 
@@ -67,7 +70,16 @@ async function casesOf(q: Queryable, orgId: string, patientRef: string | null): 
   return out;
 }
 
-function levelOf(alerts: Alert[], tasks: Task[], cases: PatientCase[], now: Date): { level: PatientLevel; why: string } {
+const ORDER: PatientLevel[] = ["URGENT", "REVIEW", "NO_DATA", "NONE"];
+/** The worse of what VTX works out and what the record says about an episode that has not ended. */
+function levelOf(alerts: Alert[], tasks: Task[], cases: PatientCase[], now: Date, record: PatientRecord | undefined, ended: Set<string>, loop: { title: string } | undefined): { level: PatientLevel; why: string } {
+  const worked = ownLevel(alerts, tasks, cases, now);
+  // An open care loop is at least a review. Once a nurse makes it urgent, its task is urgent too.
+  const own = loop && ORDER.indexOf(worked.level) >= ORDER.indexOf("REVIEW") ? { level: "REVIEW" as const, why: loop.title } : worked;
+  const flag = record?.flag && !ended.has(record.flag.episodeRef) ? record.flag : null;
+  return flag && ORDER.indexOf(flag.level) <= ORDER.indexOf(own.level) ? { level: flag.level, why: flag.why } : own;
+}
+function ownLevel(alerts: Alert[], tasks: Task[], cases: PatientCase[], now: Date): { level: PatientLevel; why: string } {
   const has = (t: Alert["tier"]) => alerts.some((a) => a.tier === t);
   const urgent = tasks.find((t) => t.priority === "URGENT");
   const late = tasks.find((t) => new Date(t.dueAtUtc) <= now);
@@ -91,7 +103,7 @@ export async function listPatients(q: Queryable, actor: StaffUser, orgId: string
   requirePermission(actor, "task:work");
   const [all, alerts, cases] = [await cards(q, orgId), await openAlerts(q, orgId), await casesOf(q, orgId, null)];
   const tasks = (await q.query<Row>("SELECT * FROM mdt_tasks WHERE org_id=$1 AND status NOT IN ('DONE','CANCELLED') ORDER BY (priority='URGENT') DESC, due_at", [orgId])).map(toTask);
-  const order: PatientLevel[] = ["URGENT", "REVIEW", "NO_DATA", "NONE"];
+  const [records, ends, loops] = [await recordsOf(q, orgId), await endedEpisodes(q, orgId), await openLoops(q, orgId)];
   return [...(await usedRefs(q, orgId))].map((ref): PatientRow => {
     const c = all.get(ref)?.card;
     const mine = tasks.filter((t) => t.patientRef === ref);
@@ -99,10 +111,10 @@ export async function listPatients(q: Queryable, actor: StaffUser, orgId: string
     const results = theirs[0]?.readiness.checks.flatMap((x) => (x.result && KEY_MEASURES.includes(x.code) ? [x.result] : [])) ?? [];
     return {
       patientRef: ref, card: c ? { name: c.name, bornOn: c.bornOn, nhsNumber: c.nhsNumber, pathways: c.pathways } : null,
-      ...levelOf(alerts.filter((a) => a.patientRef === ref), mine, theirs, now),
+      ...levelOf(alerts.filter((a) => a.patientRef === ref), mine, theirs, now, records.get(ref), ends.get(ref) ?? new Set(), loops.get(ref)),
       next: mine[0] ? { title: mine[0].title, dueAtUtc: mine[0].dueAtUtc } : theirs.some((x) => !x.decision) ? { title: "Waiting for the sleep MDT", dueAtUtc: null } : null, measures: results,
     };
-  }).sort((a, b) => order.indexOf(a.level) - order.indexOf(b.level) || (a.card?.name ?? "~").localeCompare(b.card?.name ?? "~") || a.patientRef.localeCompare(b.patientRef));
+  }).sort((a, b) => ORDER.indexOf(a.level) - ORDER.indexOf(b.level) || (a.card?.name ?? "~").localeCompare(b.card?.name ?? "~") || a.patientRef.localeCompare(b.patientRef));
 }
 
 export interface PatientEvent { type: string; atUtc: string; by: string; detail: Record<string, unknown> }
@@ -112,6 +124,7 @@ export interface PatientPage {
   limited: boolean;
   myMemberId: string | null;
   level: PatientLevel; why: string; tasks: QueuedTask[]; done: Task[]; alerts: Alert[]; cases: PatientCase[]; plans: StoredPlan[]; activity: PatientEvent[];
+  record: PatientRecord | null; custody: CustodyChain[]; /** The newest care loop. */ loop: LoopView | null;
 }
 
 export const readPatient = (db: Db, actor: StaffUser, orgId: string, patientRef: string, now: Date): Promise<PatientPage> => db.tx(async (q) => {
@@ -128,13 +141,15 @@ export const readPatient = (db: Db, actor: StaffUser, orgId: string, patientRef:
   if (!seen) await appendAudit(q, { type: "PATIENT_VIEWED", orgId, actor, subject: { patientRef }, detail: { limited } });
   const members = await listMembers(q, orgId);
   const careTeam = (saved?.card.careTeam ?? []).flatMap((id) => { const m = members.find((x) => x.memberId === id); return m ? [{ memberId: id, name: m.name, roles: m.roles }] : []; });
-  const base = { patientRef, version: saved?.version ?? 0, card: saved?.card ?? null, careTeam, limited, myMemberId: me?.memberId ?? null, tasks };
-  if (limited) return { ...base, level: "NONE", why: "", done: [], alerts: [], cases: [], plans: [], activity: [] };
+  const base = { patientRef, version: saved?.version ?? 0, card: saved?.card ?? null, careTeam, limited, myMemberId: me?.memberId ?? null, tasks, loop: await readLoop(q, actor, orgId, patientRef, limited, now) };
+  if (limited) return { ...base, level: "NONE", why: "", done: [], alerts: [], cases: [], plans: [], activity: [], record: null, custody: [] };
   const alerts = (await openAlerts(q, orgId)).filter((a) => a.patientRef === patientRef);
   const cases = await casesOf(q, orgId, patientRef);
   const done = (await q.query<Row>("SELECT * FROM mdt_tasks WHERE org_id=$1 AND patient_ref=$2 AND status='DONE' ORDER BY closed_at DESC LIMIT 10", [orgId, patientRef])).map(toTask);
   const plans = (await listPlans(q, actor, orgId)).filter((p) => p.plan.patientId === patientRef);
   const activity = (await q.query<{ entry: AuditEntry }>("SELECT entry FROM audit_log WHERE entry->>'orgId'=$1 AND entry->'subject'->>'patientRef'=$2 ORDER BY seq DESC LIMIT 50", [orgId, patientRef]))
     .map(({ entry: e }): PatientEvent => ({ type: e.type, atUtc: e.atUtc, by: "system" in e.actor ? e.actor.system : e.actor.name, detail: e.detail }));
-  return { ...base, ...levelOf(alerts, tasks, cases, now), done, alerts, cases, plans, activity };
+  const record = (await recordsOf(q, orgId, patientRef)).get(patientRef);
+  const ended = (await endedEpisodes(q, orgId, patientRef)).get(patientRef) ?? new Set<string>();
+  return { ...base, ...levelOf(alerts, tasks, cases, now, record, ended, (await openLoops(q, orgId)).get(patientRef)), done, alerts, cases, plans, activity, record: record ?? null, custody: await custodyOf(q, orgId, patientRef, record, members) };
 });

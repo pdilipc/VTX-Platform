@@ -91,6 +91,30 @@ const STATEMENTS = [
     latest       jsonb
   )`,
   `ALTER TABLE mdt_tasks ADD COLUMN IF NOT EXISTS case_id text`,
+  `ALTER TABLE mdt_tasks ADD COLUMN IF NOT EXISTS loop_step text`,
+  // The care loop: one row for each step, in order. Two people cannot both do step n.
+  `CREATE TABLE IF NOT EXISTS mdt_loop_events (
+    org_id      text NOT NULL,
+    patient_ref text NOT NULL,
+    episode_ref text NOT NULL,
+    n           integer NOT NULL CHECK (n >= 0),
+    event       jsonb NOT NULL,
+    done_by     jsonb NOT NULL,
+    at_utc      timestamptz NOT NULL,
+    PRIMARY KEY (org_id, patient_ref, episode_ref, n)
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS mdt_one_loop_task ON mdt_tasks (org_id, patient_ref, episode_ref) WHERE loop_step IS NOT NULL AND status NOT IN ('DONE','CANCELLED')`,
+  `CREATE TABLE IF NOT EXISTS mdt_loop_messages (
+    seq         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    org_id      text NOT NULL,
+    patient_ref text NOT NULL,
+    episode_ref text NOT NULL,
+    station     text,
+    sender      jsonb NOT NULL,
+    to_member   text REFERENCES mdt_members (member_id),
+    body        text NOT NULL CHECK (length(trim(body)) > 0),
+    at_utc      timestamptz NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS mdt_cases (
     case_id      text PRIMARY KEY,
     org_id       text NOT NULL,
@@ -194,8 +218,28 @@ const STATEMENTS = [
     saved_at    timestamptz NOT NULL,
     PRIMARY KEY (org_id, patient_ref, version)
   )`,
+  // What other systems hold about a patient. Stands in for the openEHR record until it is connected.
+  `CREATE TABLE IF NOT EXISTS mdt_patient_records (
+    org_id      text NOT NULL,
+    patient_ref text NOT NULL,
+    version     integer NOT NULL CHECK (version > 0),
+    record      jsonb NOT NULL,
+    saved_by    jsonb NOT NULL,
+    saved_at    timestamptz NOT NULL,
+    PRIMARY KEY (org_id, patient_ref, version)
+  )`,
+  // An episode ends once, with an outcome, and only when nobody still has work on it.
+  `CREATE TABLE IF NOT EXISTS mdt_episode_ends (
+    org_id      text NOT NULL,
+    patient_ref text NOT NULL,
+    episode_ref text NOT NULL,
+    outcome     text NOT NULL CHECK (length(trim(outcome)) > 0),
+    ended_by    jsonb NOT NULL,
+    ended_at    timestamptz NOT NULL,
+    PRIMARY KEY (org_id, patient_ref, episode_ref)
+  )`,
   `CREATE INDEX IF NOT EXISTS audit_by_patient ON audit_log ((entry->'subject'->>'patientRef'))`,
-  ...["mdt_patients", "mdt_results", "mdt_lists", "mdt_list_entries", "mdt_assessments", "mdt_advice", "mdt_decisions"].map((t) => `CREATE OR REPLACE TRIGGER ${t}_keep BEFORE UPDATE OR DELETE ON ${t} FOR EACH ROW EXECUTE FUNCTION mdt_keep()`),
+  ...["mdt_patients", "mdt_patient_records", "mdt_episode_ends", "mdt_loop_events", "mdt_loop_messages", "mdt_results", "mdt_lists", "mdt_list_entries", "mdt_assessments", "mdt_advice", "mdt_decisions"].map((t) => `CREATE OR REPLACE TRIGGER ${t}_keep BEFORE UPDATE OR DELETE ON ${t} FOR EACH ROW EXECUTE FUNCTION mdt_keep()`),
   `CREATE OR REPLACE FUNCTION mdt_guard_case() RETURNS trigger LANGUAGE plpgsql AS $$
   BEGIN
     IF TG_OP = 'UPDATE' AND OLD.listed_lock IS NULL AND OLD.withdrawn_at IS NULL
@@ -207,8 +251,8 @@ const STATEMENTS = [
   BEGIN
     IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'tasks are kept: cancel them with a reason instead'; END IF;
     IF OLD.status IN ('DONE','CANCELLED') THEN RAISE EXCEPTION 'task % is closed and cannot change', OLD.task_id; END IF;
-    IF (NEW.org_id, NEW.patient_ref, NEW.episode_ref, NEW.role, NEW.pathway, NEW.created_by, NEW.created_at, NEW.alert_id, NEW.case_id)
-       IS DISTINCT FROM (OLD.org_id, OLD.patient_ref, OLD.episode_ref, OLD.role, OLD.pathway, OLD.created_by, OLD.created_at, OLD.alert_id, OLD.case_id) THEN
+    IF (NEW.org_id, NEW.patient_ref, NEW.episode_ref, NEW.role, NEW.pathway, NEW.created_by, NEW.created_at, NEW.alert_id, NEW.case_id, NEW.loop_step)
+       IS DISTINCT FROM (OLD.org_id, OLD.patient_ref, OLD.episode_ref, OLD.role, OLD.pathway, OLD.created_by, OLD.created_at, OLD.alert_id, OLD.case_id, OLD.loop_step) THEN
       RAISE EXCEPTION 'the patient, episode, role and author of a task cannot change';
     END IF;
     IF jsonb_array_length(NEW.notes) < jsonb_array_length(OLD.notes) THEN RAISE EXCEPTION 'task notes cannot be removed'; END IF;

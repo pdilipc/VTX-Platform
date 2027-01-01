@@ -85,6 +85,19 @@ function TryReading({ patientRef, episodeRef }: { patientRef: string; episodeRef
   );
 }
 
+/** What happens for a ward patient without a plan of their own. Same source as the alerts use, so it cannot drift. */
+export const StandardPlan = () => (
+  <Card>
+    <h2 className="font-semibold">Standard ward plan</h2>
+    <p className="mt-1 text-sm text-soft">This patient has no plan of their own, so these limits and contacts are used. They are the limits a doctor can change for one patient. The ward rule also has fixed ones.</p>
+    <p className="mt-3">SpO2 red at <b>{STANDARD.spo2Red}%</b> or below, respiratory rate amber at <b>{STANDARD.rrAmber}</b> or above</p>
+    <dl className="mt-3 grid gap-2 text-sm md:grid-cols-[16rem_1fr]">
+      {TIER_IDS.map((tier) => <div key={tier} className="contents"><dt className="font-medium">{ICON[tier]} {TIERS[tier].label}</dt>
+        <dd>{FALLBACK[tier].map((c) => `${TEAM_ROLES[c.role].label}, ${c.responseSlaMinutes} min`).join(", then ")}</dd></div>)}
+    </dl>
+  </Card>
+);
+
 export function PlanCard({ s, name, startOpen = false, older, team, canSet, onChange }: { s: StoredPlan; name?: string | undefined; startOpen?: boolean; older: StoredPlan[]; team: Listed[]; canSet: boolean; onChange: () => void }) {
   const p = s.plan;
   const t = p.customThresholds;

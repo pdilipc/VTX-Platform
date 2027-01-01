@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { assertEnvelopeIntegrity, type VtxRuleEnvelope } from "@vtx/rules-core";
 import {
-  GovernanceError, importReleased, listVersions, SignOffService, toEnvelope,
+  GovernanceError, importReleased, listVersions, requirePermission, SignOffService, toEnvelope,
   type Db, type RelyingParty, type ReleasePublisher, type StaffUser,
 } from "@vtx/governance";
 import type { EhrAdapter } from "@vtx/contracts";
@@ -29,6 +29,8 @@ export interface AppOptions {
   /** Tests set the clock. */
   now?: () => Date;
   ehr?: EhrAdapter;
+  /** Starts the demo patient's alert again. Used only with devSignIn. */
+  repeatDemoSignal?: (db: Db, now: Date) => Promise<void>;
   /** Unsigned candidates for the synthetic "try a reading" route. Used only with devSignIn. */
   draftRulesDir?: string;
 }
@@ -65,6 +67,11 @@ export async function buildApp(opts: AppOptions) {
   const now = opts.now ?? (() => new Date());
   const ehr = opts.ehr ?? new StubEhr();
   registerMdtRoutes(app, { db: opts.db, staff, sessionOf, now, ehr, recommender: sleepRecommender({ db: opts.db, ehr, draftRulesDir: opts.devSignIn ? opts.draftRulesDir : undefined }) });
+  if (opts.devSignIn && opts.repeatDemoSignal) app.post("/api/v1/dev/repeat-signal", async (req) => {
+    requirePermission(sessionOf(req).user, "task:work");
+    await opts.repeatDemoSignal!(opts.db, now());
+    return { ok: true };
+  });
   await registerRuntimeRoutes(app, { db: opts.db, rp: opts.rp, sessionOf, now, ehr, demo: opts.devSignIn ?? false });
   if (opts.devSignIn && opts.draftRulesDir) registerDemoReadings(app, { db: opts.db, sessionOf, now, ehr, draftRulesDir: opts.draftRulesDir });
   return app;
