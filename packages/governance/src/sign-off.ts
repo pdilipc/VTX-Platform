@@ -10,7 +10,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { generateAuthenticationOptions, verifyAuthenticationResponse, type AuthenticationResponseJSON } from "@simplewebauthn/server";
 import {
-  assertEnvelopeIntegrity, canonicalJson, diffGraphs, graphHash,
+  assertEnvelopeIntegrity, canonicalJson, diffGraphs,
   type CsoGuardrailEnvelope, type GraphDiff, type VtxRuleEnvelope,
 } from "@vtx/rules-core";
 import { appendAudit, recordAudit } from "./audit.js";
@@ -19,7 +19,7 @@ import { GovernanceError } from "./errors.js";
 import { findHazard, type Hazard } from "./hazards.js";
 import { assertNotContributor, requirePermission, type StaffUser } from "./rbac.js";
 import { releaseTag, type PublishedRelease, type ReleasePublisher } from "./release-publisher.js";
-import { compareVersions, evidenceProblem, getVersion, liveVersion, listVersions, toEnvelope, type RuleVersion, type Verification } from "./rules-store.js";
+import { compareVersions, evidenceProblem, getVersion, liveVersion, listVersions, matchesItsHashes, toEnvelope, type RuleVersion, type Verification } from "./rules-store.js";
 import { credentialsOf, saveChallenge, takeChallenge, type RelyingParty } from "./webauthn.js";
 
 export const MIN_ATTESTATION = 15;
@@ -30,6 +30,8 @@ export interface SignOffPayload {
   ruleId: string;
   semanticVersion: string;
   jdmGraphSha256: string;
+  /** Null, or not there on older sign-offs, unless it is a written pathway. */
+  pathwaySha256?: string | null;
   csoGuardrailEnvelope: CsoGuardrailEnvelope | null;
   simulatorReportHash: string;
   hazardLogId: string;
@@ -57,6 +59,8 @@ export const payloadChallenge = (p: object) => createHash("sha256").update(canon
 
 export interface QueueItem {
   ruleId: string; semanticVersion: string; status: string; authoredBy: RuleVersion["authoredBy"]; changeSummary: string; submittedAtUtc: string | null; hazardLogId: string | null; liveVersion: string | null;
+  /** Written pathways have a name. */
+  name: string | null;
 }
 export interface Review {
   ruleId: string; semanticVersion: string; status: string; jdmGraphSha256: string;
@@ -65,6 +69,8 @@ export interface Review {
   verification: Verification | null; hazard: Hazard | null; safetyRationale: string | null;
   guardrail: { before: CsoGuardrailEnvelope | null; after: CsoGuardrailEnvelope | null; changed: boolean };
   diff: GraphDiff;
+  /** Written pathways only: everything besides the rules, now and in the live version. */
+  pathwayContent: Record<string, unknown> | null; livePathwayContent: Record<string, unknown> | null; pathwaySha256: string | null;
   feedback: { notes: string; returnedBy: { name: string }; returnedAt: string }[];
   /** Why this person cannot sign now. Empty means they can. */
   blockers: { code: string; message: string }[];
@@ -83,7 +89,7 @@ function signingChecks(u: StaffUser, v: RuleVersion, live: RuleVersion | null): 
   attempt(() => requirePermission(u, "rule:sign"));
   attempt(() => assertNotContributor(u, v.contributors));
   attempt(() => { if (v.status !== "PENDING_CSO_REVIEW") throw new GovernanceError(409, "NOT_AWAITING_REVIEW", `This version is ${v.status}, not awaiting CSO review.`); });
-  attempt(() => { if (graphHash(v.jdmGraph) !== v.jdmSha256) throw new GovernanceError(500, "GRAPH_HASH_MISMATCH", "The stored graph does not match its hash."); });
+  attempt(() => { if (!matchesItsHashes(v)) throw new GovernanceError(500, "GRAPH_HASH_MISMATCH", "What is stored does not match its hash."); });
   attempt(() => { const p = evidenceProblem(v); if (p) throw new GovernanceError(422, "EVIDENCE_INCOMPLETE", p); });
   attempt(() => {
     const h = findHazard(v.hazardLogId);
@@ -106,7 +112,7 @@ export class SignOffService {
     const rows = (await listVersions(this.db, ["DRAFT", "VERIFIED", "PENDING_CSO_REVIEW"])).filter((v) => u.orgIds.includes(v.ownerOrg));
     return Promise.all(rows.map(async (v) => ({
       ruleId: v.ruleId, semanticVersion: v.semanticVersion, status: v.status, authoredBy: v.authoredBy, changeSummary: v.changeSummary,
-      submittedAtUtc: v.submittedAtUtc, hazardLogId: v.hazardLogId, liveVersion: (await liveVersion(this.db, v.ruleId))?.semanticVersion ?? null,
+      submittedAtUtc: v.submittedAtUtc, hazardLogId: v.hazardLogId, liveVersion: (await liveVersion(this.db, v.ruleId))?.semanticVersion ?? null, name: nameOf(v),
     })));
   }
 
@@ -130,6 +136,7 @@ export class SignOffService {
       verification: v.verification, hazard: findHazard(v.hazardLogId) ?? null, safetyRationale: v.safetyRationale,
       guardrail: { before, after: v.guardrailEnvelope, changed: live !== null && canonicalJson(before) !== canonicalJson(v.guardrailEnvelope) },
       diff: diffGraphs(live?.jdmGraph ?? null, v.jdmGraph), feedback,
+      pathwayContent: v.pathwayContent, livePathwayContent: live?.pathwayContent ?? null, pathwaySha256: v.pathwaySha256,
       blockers: signingChecks(u, v, live).map((e) => ({ code: e.code, message: e.message })),
       csoApproval: v.csoApproval,
     };
@@ -147,7 +154,7 @@ export class SignOffService {
       const keys = await credentialsOf(this.db, u.userId);
       if (!keys.length) throw new GovernanceError(409, "NO_SECURITY_KEY", "Enrol a security key before signing.");
       const payload: SignOffPayload = {
-        purpose: "VTX_CSO_RELEASE_SIGN_OFF", ruleId, semanticVersion: version, jdmGraphSha256: v.jdmSha256, csoGuardrailEnvelope: v.guardrailEnvelope,
+        purpose: "VTX_CSO_RELEASE_SIGN_OFF", ruleId, semanticVersion: version, jdmGraphSha256: v.jdmSha256, pathwaySha256: v.pathwaySha256, csoGuardrailEnvelope: v.guardrailEnvelope,
         simulatorReportHash: v.verification!.simulatorReportHash, hazardLogId: v.hazardLogId!,
         comparedWith: live && { semanticVersion: live.semanticVersion, jdmGraphSha256: live.jdmSha256 },
         attestation: attestation.trim(), signer: { name: u.name, registration: u.registration }, requestedAtUtc: new Date().toISOString(), nonce: randomUUID(),
@@ -180,7 +187,7 @@ export class SignOffService {
           const [problem] = signingChecks(u, v, live);
           if (problem) throw problem;
           const comparedWith = live && { semanticVersion: live.semanticVersion, jdmGraphSha256: live.jdmSha256 };
-          if (v.jdmSha256 !== payload.jdmGraphSha256 || canonicalJson(v.guardrailEnvelope) !== canonicalJson(payload.csoGuardrailEnvelope)
+          if (v.jdmSha256 !== payload.jdmGraphSha256 || v.pathwaySha256 !== (payload.pathwaySha256 ?? null) || canonicalJson(v.guardrailEnvelope) !== canonicalJson(payload.csoGuardrailEnvelope)
             || v.verification!.simulatorReportHash !== payload.simulatorReportHash || v.hazardLogId !== payload.hazardLogId || canonicalJson(comparedWith) !== canonicalJson(payload.comparedWith)) {
             throw new GovernanceError(409, "CHANGED_SINCE_REVIEW", "The rule or the live version changed after you started signing. Review it again.");
           }
@@ -189,6 +196,7 @@ export class SignOffService {
           const approval = {
             signedBy: u.name, registration: u.registration, signedAtUtc: new Date().toISOString(), mfaMethod: "WEBAUTHN_FIDO2" as const,
             hazardLogId: payload.hazardLogId, attestation: payload.attestation, jdmGraphSha256: v.jdmSha256, gitReleaseTag: releaseTag(ruleId, version),
+            ...(v.pathwaySha256 ? { pathwaySha256: v.pathwaySha256 } : {}),
           };
           if (live) await q.query("UPDATE rule_versions SET status = 'SUPERSEDED' WHERE rule_id = $1 AND semantic_version = $2", [ruleId, live.semanticVersion]);
           await q.query("UPDATE rule_versions SET status = 'APPROVED_ACTIVE', cso_approval = $3::text::jsonb WHERE rule_id = $1 AND semantic_version = $2", [ruleId, version, JSON.stringify(approval)]);
@@ -240,6 +248,7 @@ export class SignOffService {
   }
 }
 
+const nameOf = (v: RuleVersion) => (typeof v.pathwayContent?.name === "string" ? v.pathwayContent.name : null);
 const actorOrg = (u: StaffUser) => u.orgIds[0] ?? "unknown";
 
 export async function verifyAssertion<P extends object>(e: KeyEvidence<P>, storedCounter: number): Promise<number> {
@@ -262,8 +271,8 @@ export async function verifySignOffEvidence(envelope: VtxRuleEnvelope, e: SignOf
   assertEnvelopeIntegrity(envelope);
   const a = envelope.csoApproval!;
   const p = e.payload;
-  const signed = [p.ruleId, p.semanticVersion, p.jdmGraphSha256, p.csoGuardrailEnvelope, p.simulatorReportHash, p.hazardLogId, p.attestation, p.signer.registration];
-  const claimed = [envelope.ruleId, envelope.semanticVersion, a.jdmGraphSha256, envelope.csoGuardrailEnvelope ?? null, envelope.verificationAudit?.simulatorReportHash, a.hazardLogId, a.attestation, a.registration];
+  const signed = [p.ruleId, p.semanticVersion, p.jdmGraphSha256, p.pathwaySha256 ?? null, p.csoGuardrailEnvelope, p.simulatorReportHash, p.hazardLogId, p.attestation, p.signer.registration];
+  const claimed = [envelope.ruleId, envelope.semanticVersion, a.jdmGraphSha256, a.pathwaySha256 ?? null, envelope.csoGuardrailEnvelope ?? null, envelope.verificationAudit?.simulatorReportHash, a.hazardLogId, a.attestation, a.registration];
   if (canonicalJson(signed) !== canonicalJson(claimed)) throw new GovernanceError(500, "SIGN_OFF_MISMATCH", "The envelope does not match what the CSO signed.");
   await verifyAssertion(e, 0);
 }

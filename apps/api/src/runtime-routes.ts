@@ -4,7 +4,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { toVwEwsRuleInput, type AlertTier, type EhrAdapter, type RuleEvaluationResult } from "@vtx/contracts";
 import { GovernanceError, requirePermission, RollbackService, RuntimeService, type Db, type RecordedDecision, type RelyingParty } from "@vtx/governance";
 import { activePlan, receiveEvaluation, VW_RULE_ID } from "@vtx/mod-01-mdt";
-import { pathwayFor, runPathway, type PathwayDefinition } from "@vtx/mod-02-pathways";
+import { definitionOf, joinPathway, pathwayFor, runPathway, type PathwayContent, type PathwayDefinition } from "@vtx/mod-02-pathways";
 import type { Session } from "./auth.js";
 import { DEMO_PATIENTS, DEMO_RULE, demoPathway } from "./demo-data.js";
 
@@ -18,8 +18,8 @@ export async function registerRuntimeRoutes(app: FastifyInstance, d: {
   db: Db; rp: RelyingParty; ehr: EhrAdapter; now: () => Date; demo: boolean; sessionOf: (r: FastifyRequest) => Session;
 }) {
   const engine = new ZenEngine();
-  const runtime = new RuntimeService(d.db, (ruleId) => {
-    const pathway = pathwayFor(ruleId) ?? (d.demo && ruleId === DEMO_RULE ? (demoPathway as PathwayDefinition) : undefined);
+  const runtime = new RuntimeService(d.db, ({ ruleId, pathwayContent, jdmGraph }) => {
+    const pathway = pathwayContent ? definitionOf(ruleId, joinPathway(pathwayContent as unknown as PathwayContent, jdmGraph)) : pathwayFor(ruleId) ?? (d.demo && ruleId === DEMO_RULE ? (demoPathway as PathwayDefinition) : undefined);
     return pathway ? (graph, input) => runPathway(engine, pathway, graph, input) : null;
   }, (c) => d.ehr.commitComposition({
     tenantId: c.orgId, patientId: c.patientRef, templateId: "vtx_rule_evaluation.v0", actorProvenance: "VTX_RUNTIME", content: { ...c },

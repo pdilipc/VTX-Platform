@@ -47,7 +47,11 @@ export interface VtxRuleEnvelope {
     attestation: string;
     jdmGraphSha256: string;
     gitReleaseTag: string;
+    /** Only for a pathway written in the configurator: what the CSO signed besides the rules. */
+    pathwaySha256?: string;
   };
+  /** Everything else in a pathway written in the configurator: readings, limits, check-in, follow-up and safety tests. */
+  pathwayContent?: Record<string, unknown>;
   jdmGraph: JdmGraph;
 }
 
@@ -77,6 +81,10 @@ export function assertEnvelopeIntegrity(env: VtxRuleEnvelope): string {
   const actual = graphHash(env.jdmGraph);
   if (actual !== env.csoApproval.jdmGraphSha256) {
     throw new CryptographicIntegrityError(env.ruleId, env.csoApproval.jdmGraphSha256, actual);
+  }
+  const content = env.pathwayContent ? canonicalSha256(env.pathwayContent) : undefined;
+  if (content !== env.csoApproval.pathwaySha256) {
+    throw new CryptographicIntegrityError(env.ruleId, env.csoApproval.pathwaySha256 ?? "<no pathway content signed>", content ?? "<pathway content missing>");
   }
   return actual;
 }

@@ -3,7 +3,7 @@
  * the readings, the check-in, the rules, the follow-up (CIFU) schedule and the safety tests.
  *
  * What the author cannot change: a missing or impossible reading is never read as normal, and the checks
- * that prove it are added to every pathway. Nothing here can be used on patients. It has no sign-off route yet.
+ * that prove it are added to every pathway. A rule row can name what may be missing for its patients (CAN_BE_MISSING). Nothing here can be used on patients. It has no sign-off route yet.
  */
 import type { JdmGraph } from "@vtx/rules-core";
 import { checkInProblems, checkInShapeProblem, TEAM_ONLY, virtualWardCheckIn, type BandsUsed, type CheckIn } from "./check-in.js";
@@ -166,16 +166,33 @@ export function resultsOf(p: AuthoredPathway): [string, string][] {
 const PLAN_FIELDS = virtualWard.fields.filter((f) => f.path.startsWith("patient."));
 const PLAN = virtualWard.patients[0]!.input.patient as Json;
 
+/**
+ * A rule column with a field that starts like this says what may be missing for the patients in that row:
+ * the name of an item, several with commas, or "Everything" for an answer that cannot wait, such as a red flag.
+ * Without it a missing value always holds the patient. A name that matches nothing changes nothing.
+ */
+export const CAN_BE_MISSING = "canBeMissing.";
+const ANYTHING = "Everything";
+const canBeMissing = (p: AuthoredPathway, out: Json) => new Set(resultColumns(p.graph).filter((c) => c.field.startsWith(CAN_BE_MISSING))
+  .flatMap((c) => { const v = getPath(out, c.field); return typeof v === "string" ? v.split(",").map((x) => x.trim()) : []; }));
+
 /** The rule's answer in the author's words. Anything missing holds the patient, and what the rule said is still shown. */
 const interpretResult = (p: AuthoredPathway) => (out: Json, _input: Json, problems: InputProblem[]): Outcome => {
   const said = getPath(out, p.resultField);
-  const others = resultColumns(p.graph).filter((c) => c.field !== p.resultField).flatMap((c) => { const v = getPath(out, c.field); return v === undefined || v === null || v === "" ? [] : [{ label: c.name, value: v === true ? "Yes" : v === false ? "No" : String(v) }]; });
+  // What belongs to the answer comes first, then what the other steps found.
+  const tables = tableNodes(p.graph).map((n) => tableOf(n)!.outputs);
+  const answers = tables.filter((t) => t.some((c) => c.field === p.resultField));
+  const columns = new Map([...answers, ...tables].flat().filter((c) => c.field && c.field !== p.resultField && !c.field.startsWith(CAN_BE_MISSING)).map((c) => [c.field, c.name]));
+  const others = [...columns].flatMap(([field, name]) => { const v = getPath(out, field); return v === undefined || v === null || v === "" ? [] : [{ label: name, value: v === true ? "Yes" : v === false ? "No" : String(v) }]; });
   const cautions: string[] = [];
   const answered = typeof said === "string" && said !== "";
-  if (!answered || problems.length) {
+  const allowed = canBeMissing(p, out);
+  const gaps = allowed.has(ANYTHING) ? [] : problems.filter((x) => x.reason !== "missing" || !allowed.has(x.label));
+  if (!answered || gaps.length) {
     if (answered) cautions.push(`On what was given, the rules say "${said}". Check that first if it is urgent.`);
-    return { kind: "HOLD", label: "Hold for review", decidedBy: "RUNTIME_GATE", details: others, cautions, action: problems.length ? `Something is missing. Check: ${describeProblems(problems)}.` : "No rule row matched this patient. A clinician must review." };
+    return { kind: "HOLD", label: "Hold for review", decidedBy: "RUNTIME_GATE", details: others, cautions, action: gaps.length ? `Something is missing. Check: ${describeProblems(gaps)}.` : "No rule row matched this patient. A clinician must review." };
   }
+  if (problems.length) cautions.push(`Decided without: ${describeProblems(problems)}.`);
   return { kind: "TRACK", label: said, action: others[0] ? `${others[0].label}: ${others[0].value}` : "", decidedBy: "RULE", details: others.slice(1), cautions };
 };
 
@@ -196,7 +213,7 @@ export function definitionOf(ruleId: string, p: AuthoredPathway): PathwayDefinit
     ...complete.map((t, i) => ({ id: `T-${String(i + 1).padStart(2, "0")}`, name: t.name, hazardId: "HAZ-VTX-003", input: input(t.values), expected: (EXPECTED as Record<string, string>)[t.expected] ?? t.expected, passes: is(t.expected) })),
     auto("00", "Nothing given at all", {}, "Hold for review", is("HOLD")),
     ...(normal ? fields.flatMap((f, i) => [
-      auto(`${i + 1}A`, `${f.label} missing, the rest as in "${normal.name}"`, { ...normal.values, [f.path]: null }),
+      auto(`${i + 1}A`, `${f.label} missing, the rest as in "${normal.name}"`, { ...normal.values, [f.path]: null }, "Not called safe, unless a rule says it can be missing", (o, out) => notReassuring(o, out) || (!alerts && canBeMissing(p, out).has(f.label))),
       ...(f.kind === "number" && Number.isFinite(f.max) ? [auto(`${i + 1}B`, `${f.label} of ${f.max * 10}, which is impossible`, { ...normal.values, [f.path]: f.max * 10 })] : []),
     ]) : []),
   ];

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { copyVirtualWard, newPathway, READINGS, type AuthoredPathway } from "@vtx/mod-02-pathways";
 import { when } from "../../api";
 import { rules } from "../rules";
+import { statusOf } from "./Send";
 import type { Store, Stored } from "./store";
 
 /** Pathways clinicians are writing. Empty until someone presses "New pathway". */
@@ -24,9 +25,9 @@ export function OwnPathways({ store, author, onOpen }: { store: Store; author: b
           <tbody>{list.map((p) => (
             <tr key={p.id}>
               <td><b>{p.content.name}</b><small>{p.content.purpose}</small></td>
-              <td className="pw-nowrap"><span className="pw-status">Draft {p.version}</span></td>
+              <td className="pw-nowrap"><span className="pw-status" data-status={statusOf(p).state}>{statusOf(p).label}</span></td>
               <td>{p.savedBy ? `${p.savedBy.name}, ` : ""}{when(p.savedAt)}</td>
-              <td className="pw-nowrap"><button className="pw-open" onClick={() => onOpen(p.id)}>{author ? "Edit" : "View"}<span className="pw-sr"> {p.content.name}</span></button></td>
+              <td className="pw-nowrap"><button className="pw-open" onClick={() => onOpen(p.id)}>{author && p.review?.state !== "WITH_CSO" ? "Edit" : "View"}<span className="pw-sr"> {p.content.name}</span></button></td>
             </tr>
           ))}</tbody>
         </table></div>

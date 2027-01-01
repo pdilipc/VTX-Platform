@@ -14,7 +14,7 @@ const DRAFT = { file: "vtx-sleep-pathway-v2.9.2-candidate.jdm.json", version: "2
 
 export function sleepRecommender(d: { db: Db; ehr: EhrAdapter; draftRulesDir?: string | undefined }): Recommender {
   const engine = new ZenEngine();
-  const runtime = new RuntimeService(d.db, (ruleId) => {
+  const runtime = new RuntimeService(d.db, ({ ruleId }) => {
     const pathway = pathwayFor(ruleId);
     return pathway ? (graph, input) => runPathway(engine, pathway, graph, input) : null;
   }, (c) => d.ehr.commitComposition({ tenantId: c.orgId, patientId: c.patientRef, templateId: "vtx_rule_evaluation.v0", actorProvenance: "VTX_RUNTIME", content: { ...c } }));

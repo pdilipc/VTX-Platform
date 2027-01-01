@@ -157,20 +157,24 @@ describe("pathways a clinician writes", () => {
     const first = await author.post(url, { content });
     expect(first).toMatchObject({ status: 200, body: { id: "VTX-HEART-FAILURE-AT-HOME", version: 1, savedBy: { name: "Dr S. Banerjee" } } });
     expect((await author.post(url, { content })).body.id).toBe("VTX-HEART-FAILURE-AT-HOME-2");
+    const long = (await author.post(url, { content: { ...content, name: "Monitoring of adults after hip surgery at home" } })).body.id;
+    expect(long).toMatch(/^VTX-[A-Z-]*[A-Z]$/); // an id ending in a hyphen could never be sent
     const one = `${url}/${first.body.id}`;
     const changed = { ...content, purpose: "Adults going home after a heart failure admission." };
     expect((await author.post(`${one}/save`, { content: changed, openedVersion: 1 })).body.version).toBe(2);
     expect((await author.post(`${one}/save`, { content, openedVersion: 1 })).body.error).toBe("CHANGED_SINCE_OPENED");
     expect((await author.post(`${one}/save`, { content: changed, openedVersion: 2 })).body.error).toBe("NOTHING_CHANGED");
     expect((await author.post(url, { content: { ...content, script: "x" } })).body.error).toBe("PATHWAY_NOT_VALID");
-    expect((await author.get(url)).body.map((p: any) => p.version)).toEqual([2, 1]);
+    expect((await author.get(url)).body.map((p: any) => p.version).sort()).toEqual([1, 1, 2]);
     await expect(db.query("DELETE FROM authored_pathways")).rejects.toThrow("append-only");
 
     const cso = await as("u-patel");
     expect((await cso.get(one)).status).toBe(200);
     expect((await cso.post(`${one}/save`, { content, openedVersion: 2 })).status).toBe(403);
     expect((await (await as("u-hub")).get(url)).status).toBe(404);
-    // Not in the governed rule store, so it cannot be submitted.
+    // Unfinished, so it cannot be sent to the CSO. The route for Verada's own rules does not know it.
+    expect((await author.post(`${one}/submit`, { openedVersion: 2, hazardLogId: "HAZ-VTX-003", safetyRationale: "A long enough rationale.", changeSummary: "" })).body.error).toBe("PATHWAY_NOT_FINISHED");
+    expect((await author.get(one)).body.review).toBeNull();
     expect((await author.post(`/api/v1/pathways/${first.body.id}/versions/1.0.0/submit`, { hazardLogId: "HAZ-VTX-003", safetyRationale: "A long enough rationale." })).status).toBe(404);
   });
   it("load the examples once, and leave one that was edited alone", async () => {
@@ -181,5 +185,12 @@ describe("pathways a clinician writes", () => {
     await loadExamplePathways(db);
     expect((await author.get(one)).body).toMatchObject({ version: 2, content: { purpose: "Changed by a clinician." } });
     expect((await author.get(url)).body.filter((p: any) => p.id.startsWith("EXAMPLE-"))).toHaveLength(3);
+    // An example that a fuller one replaced is hidden, unless somebody has worked on it.
+    const old = (version: number) => db.query("INSERT INTO authored_pathways SELECT 'EXAMPLE-FOUR-TRACK-SLEEP', $1, owner_org, content, sha256, saved_by, saved_at FROM authored_pathways WHERE pathway_id = 'EXAMPLE-SLEEP'", [version]);
+    const shown = async () => (await author.get(url)).body.some((p: any) => p.id === "EXAMPLE-FOUR-TRACK-SLEEP");
+    await old(1);
+    expect(await shown()).toBe(false);
+    await old(2);
+    expect(await shown()).toBe(true);
   });
 });

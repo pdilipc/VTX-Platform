@@ -1,18 +1,27 @@
 import type { AuthoredPathway } from "@vtx/mod-02-pathways";
 import { get, post } from "../../api";
 
-export interface Stored { id: string; version: number; content: AuthoredPathway; savedBy: { name: string } | null; savedAt: string }
+/** Where the newest version that went to the CSO stands. `same`: the saved draft is exactly that version. */
+export interface SentForReview {
+  semanticVersion: string; state: "WITH_CSO" | "RETURNED" | "SIGNED" | "STOPPED"; same: boolean; at: string | null; live: string | null;
+  feedback: { notes: string; returnedBy: { name: string }; returnedAt: string } | null;
+}
+export interface Stored { id: string; version: number; content: AuthoredPathway; savedBy: { name: string } | null; savedAt: string; review?: SentForReview | null }
+export interface SendForm { hazardLogId: string; safetyRationale: string; changeSummary: string }
 export interface Store {
   list(): Promise<Stored[]>;
   get(id: string): Promise<Stored>;
   create(content: AuthoredPathway): Promise<Stored>;
   save(id: string, content: AuthoredPathway, openedVersion: number): Promise<Stored>;
+  /** Missing without signing in: there is no CSO to send to. */
+  submit?(id: string, openedVersion: number, form: SendForm): Promise<Stored>;
 }
 
 const URL = "/authored-pathways";
 export const serverStore: Store = {
   list: () => get(URL), get: (id) => get(`${URL}/${encodeURIComponent(id)}`),
   create: (content) => post(URL, { content }), save: (id, content, openedVersion) => post(`${URL}/${encodeURIComponent(id)}/save`, { content, openedVersion }),
+  submit: (id, openedVersion, form) => post(`${URL}/${encodeURIComponent(id)}/submit`, { openedVersion, ...form }),
 };
 
 /** For trying it without signing in: kept in this browser only, or until the page closes if the browser refuses. */

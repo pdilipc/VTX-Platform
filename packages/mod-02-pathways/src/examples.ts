@@ -1,6 +1,6 @@
 /**
  * Finished example pathways for test systems, so a new author can see what a complete one looks like.
- * The patients are made up. Sleep is Verada's own Stage 3 spreadsheet, unchanged. The numbers in the other two are
+ * The patients are made up. Sleep follows Verada's own narrative and BPMN. The numbers in the other two are
  * starting points for a clinician to replace: heart rate, blood pressure, temperature and SpO2 follow the NEWS2 bands.
  */
 import { detailFrom, DETAILS, newPathway, useGraph, type AuthoredPathway, type AuthoredTest, type Detail, type FollowUp, type FollowUpAsk, type TestValue } from "./authored.js";
@@ -133,54 +133,195 @@ function afterSurgery(): AuthoredPathway {
   };
 }
 
-function fourTrackSleep(): AuthoredPathway {
-  const cols = [["flag", "Same-Day Red Flag", "data.sameDayRedFlag"], ["ahi", "AHI (events/hr)", "diagnostics.ahi"], ["isi", "ISI Score", "scores.isi"], ["phq4", "PHQ-4 Score", "scores.phq4"], ["rbd", "RBD1Q / IH Flag", "data.rbd1qIhFlag"], ["ferritin", "Ferritin (µg/L)", "labs.ferritin"]] as const;
-  const [T1, T2, T3, T4] = ["Track 1: Urgent", "Track 2: COMISA (Stabilise 1st)", "Track 3: Airway", "Track 4: Non-OSA"];
-  const rows = [
-    ["true", "", "", "", "", "", T1, "Rapid CPAP Setup & AirView Telemetry", "48h Gate Priority"],
-    ["", ">= 30", "", "", "", "", T1, "Rapid CPAP Setup & Mask Titration", "30-90d Adherence Check"],
-    ["false", ">= 5", ">= 15", "< 9", "", "", T2, "6-Wk MDR Class IIa CBT-I + Med Reset", "Wk 6 MDT Re-Review -> CPAP/MAD/ENT"],
-    ["false", "[5..29.9]", "< 15", "", "false", "", T3, "CPAP / ENT Nasendoscopy / BSDSM MAD", "On-Demand ENT or Dental Consult"],
-    ["false", "< 5", "", "", "true", "", T4, "Secondary Neuro / Sleep Lab Direct Exit", "VPSG / MSLT for Narcolepsy / RBD"],
-    ["false", "< 5", "", "", "false", "< 75", T4, "IP Pharmacist Oral/IV Iron Plan + CBT-I", "Audit Sedatives / Nocturia"],
-  ];
-  const blank = newPathway("Four-track sleep (example from your Stage 3 Excel)", "Adults with a finished sleep study. Send each one to the right track at the weekly sleep MDT.", []);
-  const type = { type: "string" };
-  const table = {
-    hitPolicy: "first", passThrough: true, inputs: cols.map(([id, name, field]) => ({ id, name, field })),
-    outputs: [["track", "Assigned Track", "result.assignedTrack"], ["plan", "Primary Intervention", "result.primaryIntervention"], ["next", "Specialist / Layer 1 Plan", "result.specialistLayer1Plan"]].map(([id, name, field]) => ({ id, name, field, outputFieldType: type })),
-    rules: rows.map((r, i) => ({ _id: `row-${i + 1}`, ...Object.fromEntries(cols.map(([id], j) => [id, r[j]])), track: JSON.stringify(r[6]), plan: JSON.stringify(r[7]), next: JSON.stringify(r[8]) })),
-  };
-  const graph = { ...blank.graph, nodes: blank.graph.nodes.map((n) => (tableOf(n) ? { ...n, name: "Stage 3: Virtual MDT (4-Track Split)", content: table } as unknown as typeof n : n)) };
-  const listed = (path: string) => detailFrom(DETAILS.find((d) => d.path === path)!);
-  const details = [own("data.sameDayRedFlag", "Same-Day Red Flag"), listed("diagnostics.ahi"), listed("scores.isi"), listed("scores.phq4"), own("data.rbd1qIhFlag", "RBD1Q / IH Flag"), listed("labs.ferritin")];
+/** One decision table. A row lists its checks by field, then its answers in the order of `outputs`. */
+type Column = [field: string, name: string];
+function decisionTable(id: string, name: string, position: { x: number; y: number }, outputs: Column[], labels: Record<string, string>, rows: [checks: Record<string, string>, ...answers: (string | boolean | null)[]][]) {
+  const inputs = [...new Set(rows.flatMap(([c]) => Object.keys(c)))];
   return {
-    ...useGraph({ ...blank, details }, graph),
+    id, type: "decisionTableNode", name, position,
+    content: {
+      hitPolicy: "first", passThrough: true,
+      inputs: inputs.map((f) => ({ id: `in-${f}`, name: labels[f]!, field: f })),
+      outputs: outputs.map(([field, label]) => ({ id: `out-${field}`, name: label, field })),
+      rules: rows.map(([checks, ...answers], r) => ({
+        _id: `${id}-${r + 1}`, ...Object.fromEntries(inputs.map((f) => [`in-${f}`, checks[f] ?? ""])),
+        ...Object.fromEntries(outputs.map(([field], k) => [`out-${field}`, answers[k] == null ? "" : JSON.stringify(answers[k])])),
+      })),
+    },
+  };
+}
+
+/**
+ * The whole sleep pathway, from VCL-CLIN-002A v2.9 (narrative and BPMN). Every route a patient can take is one answer.
+ * Oxygen of 92% or less and the 21 day ENT limit come from the signed v2.9.1. Not in either document, so for the author
+ * to confirm: IRLS 11 or more, a sleep lab when the home test is not suitable, and treating two problems side by side.
+ */
+function wholeSleepPathway(): AuthoredPathway {
+  const [FIRST, WEEK6, TREATED] = ["First assessment", "Week 6 review", "On treatment"];
+  const [NO_CPAP, GOOD, POOR] = ["Not on CPAP", "Used enough", "Not used enough"];
+  const CHANNELS = ["Ch 1: gp.verada.clinic", "Ch 2: sleep.verada.clinic", "Ch 3: NHS e-RS / Insourcing"];
+  const listed = (path: string) => detailFrom(DETAILS.find((d) => d.path === path)!);
+  const pick = (path: string, label: string, options: string[]): Detail => ({ path, label, unit: "", kind: "choice", options });
+  const [POINT, FIT, CPAP, BIPOLAR, DREAMS, IRLS] = ["data.point", "data.homeTestSuitable", "data.cpapUse", "data.bipolar", "data.rbd1qPositive", "scores.irls"] as const;
+  const [AGE, GROUP2, DROWSY, COPD, CATAPLEXY, ESS, PHQ4, ISI, NOSE, BMI, OXYGEN, AHI, HCO3, FERRITIN, CHANNEL, STABLE] = ["patient.age", "patient.isGroup2Driver", "symptoms.drowsyDriving", "history.copd", "flags.cataplexyOrIh", "scores.ess", "scores.phq4", "scores.isi", "scores.nose", "vitals.bmi", "vitals.awakeSpo2", "diagnostics.ahi", "labs.venousHco3", "labs.ferritin", "intake.channel", "episode.isStable"] as const;
+  const details: Detail[] = [
+    pick(POINT, "Where the patient is now", [FIRST!, WEEK6!, TREATED!]), listed(CHANNEL), listed(AGE), listed(GROUP2), listed(DROWSY), listed(ESS), listed(PHQ4), own(BIPOLAR, "Bipolar or mania"),
+    own(DREAMS, "RBD1Q positive"), listed(CATAPLEXY), listed(BMI), listed(OXYGEN), listed(COPD), listed(HCO3), listed(FERRITIN),
+    own(FIT, "Home sleep test is suitable"), listed(AHI), listed(ISI), listed(NOSE), { path: IRLS, label: "IRLS", unit: "/40", kind: "number", min: 0, max: 40 },
+    pick(CPAP, "CPAP use", [NO_CPAP!, GOOD!, POOR!]), listed(STABLE),
+  ];
+  const [RED, LOW_O2, MOOD, NEURO, UNDER16] = ["triage.redFlag", "safety.lowOxygen", "safety.moodHold", "safety.neuroFlag", "triage.tooYoung"];
+  const labels = { ...Object.fromEntries(details.map((d) => [d.path, d.unit ? `${d.label} (${d.unit})` : d.label])), [RED!]: "Same-day red flag", [LOW_O2!]: "Low oxygen or suspected OHS", [MOOD!]: "Mood support first", [NEURO!]: "Neurology flag", [UNDER16!]: "Under 16" };
+  const q = (s: string) => JSON.stringify(s);
+  const calm = { [RED!]: "false", [LOW_O2!]: "false" };
+  const first = { [POINT]: q(FIRST!), ...calm };
+  const treated = { [POINT]: q(TREATED!), ...calm };
+  const leaving = { ...treated, [CPAP]: `${q(NO_CPAP!)}, ${q(GOOD!)}`, [STABLE]: "true" };
+  const SOME = "[5..30)";
+  const ANSWER: Column[] = [["route.name", "Route"], ["route.action", "What happens"], ["route.sla", "How soon"], ["canBeMissing.route", "Can be missing"]];
+  const stopDriving = (why: string) => `${why}. Call the patient, and tell them to stop driving (DVLA)`;
+
+  const R = {
+    young: "Not eligible: under 16", lab: "Home sleep test not suitable", red: "Track 1: Same-day red flag", oxygen: "Track 1: Low oxygen or suspected OHS", severe: "Track 1: Severe sleep apnoea",
+    comisa: "Track 2: Sleep apnoea with insomnia", comisaMood: "Track 2: Mood support first", week6: "Week 6 re-review: CPAP, MAD or ENT", airway: "Track 3: Mild to moderate sleep apnoea", nose: "Track 3: Snoring with a blocked nose",
+    insomnia: "Track 4: Insomnia", insomniaMood: "Track 4: Mood support first", iron: "Track 4: Restless legs or low iron", neuro: "Track 4: Neurology or sleep lab",
+    unused: "CPAP not used enough: escalate", ch1: "Exit to the Verada GP", ch2: "Exit to the NHS or external GP", ch3: "Exit through NHS e-RS", stay: "Not stable yet: stays in care",
+  };
+  const MOOD_FIRST = "GP or psychiatry supports mood first. CBT-I sleep restriction and medicine tapering wait", CBT = "6 weeks of CBT-I with a sleep window. Pharmacist tapers sleeping tablets";
+  const tables = [
+    decisionTable("triage", "Stage 1: Safety triage", { x: 380, y: 0 }, [[UNDER16!, "Under 16"], [RED!, "Same-day red flag"], ["triage.note", "Triage"]], labels, [
+      [{ [AGE]: "< 16" }, true, false, "Under 16. Refer to a children's sleep service"],
+      [{ [DROWSY]: "true" }, false, true, stopDriving("Drowsy driving or a near miss")],
+      [{ [ESS]: ">= 16" }, false, true, stopDriving("ESS of 16 or more")],
+      [{ [GROUP2]: "true", [POINT]: q(FIRST!) }, false, true, stopDriving("Drives an HGV or bus")],
+      [{ [AGE]: ">= 16", [DROWSY]: "false", [ESS]: "< 16" }, false, false, null],
+    ]),
+    decisionTable("oxygen", "Stage 2: Oxygen and bicarbonate", { x: 380, y: 150 }, [[LOW_O2!, "Low oxygen or suspected OHS"], ["safety.bloods", "Oxygen and bicarbonate"], ["canBeMissing.bloods", "Can be missing"]], labels, [
+      [{ [OXYGEN]: "<= 92" }, true, "Awake oxygen is 92% or less", null],
+      [{ [HCO3]: "> 27", [POINT]: q(FIRST!) }, true, "Venous bicarbonate is above 27", null],
+      [{ [POINT]: `${q(WEEK6!)}, ${q(TREATED!)}`, [OXYGEN]: "> 92" }, false, null, "Venous bicarbonate"],
+      [{ [BMI]: "< 30", [COPD]: "false", [OXYGEN]: "> 94" }, false, "Bicarbonate not needed", "Venous bicarbonate"],
+      [{ [HCO3]: "<= 27", [OXYGEN]: "> 92" }, false, "Bicarbonate is normal", null],
+    ]),
+    decisionTable("mood", "Stage 2: Mood check", { x: 380, y: 300 }, [[MOOD!, "Mood support first"]], labels, [
+      [{ [PHQ4]: ">= 9" }, true], [{ [BIPOLAR]: "true" }, true], [{ [PHQ4]: "< 9", [BIPOLAR]: "false" }, false],
+    ]),
+    decisionTable("neuro", "Stage 2: Neurology check", { x: 380, y: 450 }, [[NEURO!, "Neurology flag"]], labels, [
+      [{ [DREAMS]: "true" }, true], [{ [CATAPLEXY]: "true" }, true], [{ [DREAMS]: "false", [CATAPLEXY]: "false" }, false],
+    ]),
+    decisionTable("iron", "Stage 2: Iron check", { x: 380, y: 600 }, [["layer1.iron", "Iron"]], labels, [
+      [{ [FERRITIN]: "< 75" }, "Ferritin is below 75. Pharmacist starts an iron plan"],
+    ]),
+    decisionTable("mdt", "Stage 3: Weekly MDT, 4 tracks", { x: 760, y: 300 }, ANSWER, labels, [
+      [{ [UNDER16!]: "true" }, R.young, "Refer to a children's sleep service", null, "Everything"],
+      [{ [LOW_O2!]: "true" }, R.oxygen, "Sleep doctor reviews with a blood gas. Do not start CPAP without supervision", "Within 2 hours", "Everything"],
+      [{ [RED!]: "true", [LOW_O2!]: "false" }, R.red, "Safety call and DVLA stop-driving advice, then rapid CPAP setup", "Call within 4 hours. CPAP within 7 to 14 days", "Everything"],
+      [{ [RED!]: "true" }, R.red, "Safety call and DVLA stop-driving advice. CPAP waits until oxygen and bicarbonate are known", "Call within 4 hours", "Everything"],
+      [{ ...first, [AHI]: ">= 30" }, R.severe, "Rapid CPAP setup, mask fit and remote monitoring", "CPAP within 7 to 14 days. Check at 30 to 90 days", null],
+      [{ ...first, [NEURO!]: "true" }, R.neuro, "Refer to neurology or a sleep lab for vPSG or MSLT. If AHI is 5 or more, the MDT treats the sleep apnoea too", "Refer within 48 hours", "AHI"],
+      [{ ...first, [FIT]: "false" }, R.lab, "Sleep physiologist books an attended sleep study instead", null, "AHI"],
+      [{ ...first, [AHI]: SOME, [ISI]: ">= 15", [MOOD!]: "true" }, R.comisaMood, MOOD_FIRST, "Mood safety review the same day", null],
+      [{ ...first, [AHI]: SOME, [ISI]: ">= 15", [MOOD!]: "false" }, R.comisa, CBT, "Back to the MDT in week 6, before CPAP, MAD or ENT", null],
+      [{ ...first, [AHI]: SOME, [ISI]: "< 15" }, R.airway, "CPAP, a custom MAD from a BSDSM dentist, or ENT", "Within 21 days", null],
+      [{ ...first, [AHI]: "< 5", [ISI]: ">= 15", [MOOD!]: "true" }, R.insomniaMood, MOOD_FIRST, "Mood safety review the same day", null],
+      [{ ...first, [AHI]: "< 5", [NOSE]: ">= 30", [ISI]: ">= 15" }, R.nose, `ENT looks inside the nose. Alongside: ${CBT}`, "Within 21 days", null],
+      [{ ...first, [AHI]: "< 5", [NOSE]: ">= 30" }, R.nose, "ENT looks inside the nose (nasendoscopy)", "Within 21 days", null],
+      [{ ...first, [AHI]: "< 5", [ISI]: ">= 15" }, R.insomnia, CBT, "Start within 7 days", null],
+      [{ ...first, [AHI]: "< 5", [FERRITIN]: "< 75" }, R.iron, "Pharmacist plans iron and reviews medicines", "Start within 7 days", null],
+      [{ ...first, [AHI]: "< 5", [IRLS]: ">= 11" }, R.iron, "Pharmacist treats restless legs and reviews medicines", "Start within 7 days", null],
+    ]),
+    decisionTable("care", "Stage 4: Targeted care", { x: 1140, y: 300 }, ANSWER, labels, [
+      [{ [POINT]: q(WEEK6!), ...calm, [AHI]: ">= 5" }, R.week6, "The MDT reviews the CBT-I result and chooses CPAP, a MAD or ENT", "At the next weekly MDT", null],
+      [{ ...treated, [CPAP]: q(POOR!) }, R.unused, "Sleep physiologist checks the mask and pressure, then asks a specialist", null, null],
+      [{ ...treated, [STABLE]: "false" }, R.stay, "Carry on with treatment and review again", null, null],
+    ]),
+    decisionTable("exit", "Stage 5: Exit to where they came from", { x: 1520, y: 300 }, ANSWER, labels, [
+      [{ ...leaving, [CHANNEL]: q(CHANNELS[0]!) }, R.ch1, "Return to gp.verada.clinic, with 1 or 2 rapid PIFU slots for 6 to 12 months", null, null],
+      [{ ...leaving, [CHANNEL]: q(CHANNELS[1]!) }, R.ch2, "Send the NICE NG202 diagnosis and CPAP pack to their GP. PIFU is optional", null, null],
+      [{ ...leaving, [CHANNEL]: q(CHANNELS[2]!) }, R.ch3, "Send the NHS e-RS discharge report and transfer CPAP to the NHS clinic", null, null],
+    ]),
+  ];
+  const checks = tables.slice(0, 5).map((t) => t.id);
+  const edge = (sourceId: string, targetId: string) => ({ id: `${sourceId}-${targetId}`, type: "edge", sourceId, targetId });
+  const graph = {
+    contentType: "application/vnd.gorules.decision",
+    nodes: [{ id: "start", type: "inputNode", name: "Patient", position: { x: 0, y: 300 } }, ...tables, { id: "end", type: "outputNode", name: "Route", position: { x: 1900, y: 300 } }],
+    edges: [...checks.map((c) => edge("start", c)), ...checks.map((c) => edge(c, "mdt")), edge("mdt", "care"), edge("care", "exit"), edge("exit", "end")],
+  } as unknown as AuthoredPathway["graph"];
+
+  const usual: Record<string, TestValue> = {
+    [POINT]: FIRST!, [CHANNEL]: CHANNELS[0]!, [AGE]: 52, [GROUP2]: false, [DROWSY]: false, [ESS]: 10, [PHQ4]: 2, [BIPOLAR]: false, [DREAMS]: false, [CATAPLEXY]: false, [BMI]: 28, [OXYGEN]: 97, [COPD]: false,
+    [HCO3]: 24, [FERRITIN]: 110, [FIT]: true, [AHI]: 18, [ISI]: 8, [NOSE]: 10, [IRLS]: 2, [CPAP]: NO_CPAP!, [STABLE]: false,
+  };
+  const on = { [POINT]: TREATED!, [CPAP]: GOOD!, [STABLE]: true };
+  const patients: [string, Record<string, TestValue>, string][] = [
+    ["Route 9: AHI 18, no insomnia", {}, R.airway],
+    ["Route 1: 15 years old", { [AGE]: 15 }, R.young],
+    ["Route 2: cannot use the home test", { [FIT]: false, [AHI]: null }, R.lab],
+    ["Route 3: nodded off while driving", { [DROWSY]: true }, R.red],
+    ["Route 3: ESS 18", { [ESS]: 18 }, R.red],
+    ["Route 3: HGV driver with low scores", { [GROUP2]: true, [ESS]: 6 }, R.red],
+    ["Route 3: drowsy driver on day 0, no results yet", { [DROWSY]: true, [BMI]: null, [OXYGEN]: null, [HCO3]: null, [FERRITIN]: null, [AHI]: null }, R.red],
+    ["Route 4: awake oxygen 91%", { [OXYGEN]: 91 }, R.oxygen],
+    ["Route 4: BMI 41, bicarbonate 29.5", { [BMI]: 41, [HCO3]: 29.5 }, R.oxygen],
+    ["Route 4 before 3: drowsy driver with bicarbonate 29", { [DROWSY]: true, [HCO3]: 29 }, R.oxygen],
+    ["Route 5: AHI 42", { [AHI]: 42 }, R.severe],
+    ["Route 6: AHI 14, ISI 19", { [AHI]: 14, [ISI]: 19 }, R.comisa],
+    ["Route 7: AHI 14, ISI 19, PHQ-4 10", { [AHI]: 14, [ISI]: 19, [PHQ4]: 10 }, R.comisaMood],
+    ["Route 7: AHI 14, ISI 19, bipolar", { [AHI]: 14, [ISI]: 19, [BIPOLAR]: true }, R.comisaMood],
+    ["Route 8: finished 6 weeks of CBT-I", { [POINT]: WEEK6!, [AHI]: 14, [ISI]: 9 }, R.week6],
+    ["Route 9: AHI 29.95", { [AHI]: 29.95 }, R.airway],
+    ["Route 9: COPD with oxygen 97%", { [COPD]: true }, R.airway],
+    ["Route 9: oxygen 94%, no COPD", { [OXYGEN]: 94 }, R.airway],
+    ["Route 9: bicarbonate not needed, so not taken", { [HCO3]: null }, R.airway],
+    ["Route 10: AHI 2, NOSE 45", { [AHI]: 2, [NOSE]: 45 }, R.nose],
+    ["Route 10: AHI 2, NOSE 45, ISI 18", { [AHI]: 2, [NOSE]: 45, [ISI]: 18 }, R.nose],
+    ["Route 11: AHI 2, ISI 18", { [AHI]: 2, [ISI]: 18 }, R.insomnia],
+    ["Route 11: AHI 2, ISI 18, PHQ-4 10", { [AHI]: 2, [ISI]: 18, [PHQ4]: 10 }, R.insomniaMood],
+    ["Route 12: AHI 2, ferritin 40", { [AHI]: 2, [FERRITIN]: 40 }, R.iron],
+    ["Route 12: AHI 2, IRLS 22", { [AHI]: 2, [IRLS]: 22 }, R.iron],
+    ["Route 13: acts out dreams, AHI 3", { [DREAMS]: true, [AHI]: 3 }, R.neuro],
+    ["Route 13: acts out dreams, AHI 15, ISI 18", { [DREAMS]: true, [AHI]: 15, [ISI]: 18 }, R.neuro],
+    ["Route 13: cataplexy, before the sleep test", { [CATAPLEXY]: true, [AHI]: null }, R.neuro],
+    ["Route 14: not using CPAP enough", { ...on, [CPAP]: POOR! }, R.unused],
+    ["Route 15: stable, came from Verada GP", { ...on }, R.ch1],
+    ["Route 15: stable HGV driver, bicarbonate was 29", { ...on, [GROUP2]: true, [HCO3]: 29 }, R.ch1],
+    ["Route 16: stable, came direct", { ...on, [CHANNEL]: CHANNELS[1]! }, R.ch2],
+    ["Route 17: stable, came through NHS e-RS", { ...on, [CHANNEL]: CHANNELS[2]! }, R.ch3],
+    ["Route 18: on treatment, not stable", { ...on, [STABLE]: false }, R.stay],
+    ["On treatment, but nodded off while driving", { ...on, [DROWSY]: true }, R.red],
+    ["BMI 36, bicarbonate not back", { [BMI]: 36, [HCO3]: null }, "HOLD"],
+    ["Sleep test not back", { [AHI]: null }, "HOLD"],
+    ["Everything normal: the documents do not say", { [AHI]: 2 }, "HOLD"],
+  ];
+  const blank = newPathway("Sleep and airway, all 18 routes (example)", "Adults and young people of 16 or over with a possible sleep problem. Takes each one from first contact to the right exit. Written from VCL-CLIN-002A v2.9 (narrative and BPMN).", []);
+  return {
+    ...blank, details, graph, resultField: "route.name",
     checkIn: inOrder([
-      message("Welcome", "Hello. These questions help your sleep team plan your care. They take about three minutes."),
+      message("Welcome", "Hello. These questions help your sleep team plan your care. They take about four minutes."),
       yesNo("Sleepy driving", "In the last two weeks, have you nodded off or nearly nodded off while driving?"),
+      yesNo("Drives for work", "Do you drive a lorry or a bus for work?"),
       { type: "score", name: "Sleep quality", text: "How well did you sleep last night?", max: 10, minLabel: "Very badly", maxLabel: "Very well" },
+      yesNo("Legs", "Do your legs feel restless in the evening, so that you have to move them?"),
       yesNo("Acting out dreams", "Has anyone told you that you shout, kick or act out your dreams?"),
+      yesNo("Blocked nose", "Is your nose blocked most nights?"),
       { type: "question", name: "Anything else", text: "Is there anything else you want your sleep team to know?" },
       message("Thank you", "Thank you. Do not drive if you feel sleepy. Your sleep team will be in touch."),
     ]),
     followUps: [
       followUp("Two week check", 14, "days", ["questionnaire", "photo"], "How are you getting on with your treatment? If you use a mask, please send a photo of you wearing it."),
-      followUp("Six week check", 6, "weeks", ["questionnaire"], "Please answer the sleep questions again, so your team can see what has changed."),
+      followUp("30 day CPAP check", 30, "days", ["questionnaire"], "Please tell us how often you use your CPAP, and about any problems with the mask."),
+      followUp("Six week check", 6, "weeks", ["questionnaire"], "Please answer the sleep questions again, so the weekly team meeting can see what has changed."),
+      followUp("90 day check", 90, "days", ["questionnaire", "checkIn"], "Please tell us how you are sleeping now, and whether you still feel sleepy in the day."),
     ],
-    tests: testsFrom(cols.map((c) => c[2]), [
-      ["Red flag, mild study", [true, 8, 6, 2, false, 120], T1], ["Red flag, normal study", [true, 2, 4, 1, false, 90], T1], ["Severe study", [false, 42, 8, 2, false, 110], T1], ["AHI exactly 30", [false, 30, 10, 3, false, 100], T1], ["Severe with insomnia", [false, 35, 20, 4, false, 100], T1],
-      ["Insomnia and mild apnoea", [false, 9, 19, 3, false, 88], T2], ["Insomnia and moderate apnoea", [false, 22, 15, 8, false, 90], T2], ["AHI exactly 5 with insomnia", [false, 5, 17, 2, false, 95], T2],
-      ["Moderate apnoea", [false, 18, 8, 2, false, 95], T3], ["Mild apnoea", [false, 6, 5, 1, false, 100], T3], ["AHI 29.9", [false, 29.9, 14, 2, false, 100], T3],
-      ["Acts out dreams, no apnoea", [false, 3, 6, 2, true, 130], T4], ["Low iron, no apnoea", [false, 2, 9, 2, false, 28], T4], ["Iron 74, no apnoea", [false, 4.9, 12, 3, false, 74], T4],
-      ["Insomnia with low mood: no row covers this", [false, 14, 20, 10, false, 100], "HOLD"], ["No apnoea and normal iron: no row covers this", [false, 2, 6, 1, false, 110], "HOLD"],
-      ["Sleep study missing", [false, null, 8, 2, false, 100], "HOLD"], ["Ferritin missing", [false, 18, 8, 2, false, null], "HOLD"],
-    ]),
+    tests: patients.map(([name, changes, expected], n) => ({ id: `test-${n + 1}`, name, expected, values: { ...usual, ...changes } })),
   };
 }
 
+/** Replaced by a fuller example. Hidden from the list unless somebody has edited it. */
+export const RETIRED_EXAMPLES = ["EXAMPLE-FOUR-TRACK-SLEEP"];
 export const examplePathways = (): { id: string; content: AuthoredPathway }[] => [
   { id: "EXAMPLE-HEART-FAILURE", content: heartFailure() },
-  { id: "EXAMPLE-FOUR-TRACK-SLEEP", content: fourTrackSleep() },
+  { id: "EXAMPLE-SLEEP", content: wholeSleepPathway() },
   { id: "EXAMPLE-WOUND-CHECK", content: afterSurgery() },
 ];

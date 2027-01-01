@@ -46,7 +46,7 @@
 .pw-evidence { color: var(--soft); font-size: 14px; }
 .pw-status { padding: 3px 10px; border-radius: 99px; background: #ECE4E8; }
 .pw-status[data-status="VERIFIED"] { background: #E3EEFB; color: #15417A; }
-.pw-status[data-status="PENDING_CSO_REVIEW"] { background: #FFE9B8; color: #3F2A00; }
+.pw-status:is([data-status="PENDING_CSO_REVIEW"], [data-status="RETURNED"]) { background: #FFE9B8; color: #3F2A00; }
 .pw-status[data-status="APPROVED_ACTIVE"] { background: #DDF0DE; color: #1B5E20; }
 
 .pw-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -87,7 +87,7 @@
 .pw-graph .grl-dg, .pw-graph .react-flow { background: #fff !important; }
 .pw-graph { background: #fff; }
 .pw-side { display: grid; gap: 14px; }
-.pw-run, .pw-gov, .pw-gov form { display: grid; gap: 14px; align-content: start; grid-template-columns: minmax(0, 1fr); }
+.pw-run, .pw-gov, .pw-gov form, .pw-send { display: grid; gap: 14px; align-content: start; grid-template-columns: minmax(0, 1fr); }
 .pw-switch { display: flex; }
 .pw-switch button { flex: 1; font: inherit; min-height: 42px; padding: 0 14px; border: 1px solid var(--line); background: #fff; color: var(--vtx-plum-900); cursor: pointer; white-space: nowrap; border-radius: 8px 0 0 8px; }
 .pw-switch button + button { border-radius: 0 8px 8px 0; border-left: 0; }
@@ -95,7 +95,7 @@
 .pw .pw-primary { font: inherit; font-weight: 600; min-height: 42px; padding: 0 18px; border: 0; border-radius: 8px; background: var(--vtx-plum-600); color: #fff; cursor: pointer; }
 .pw .pw-primary:hover { background: var(--vtx-plum-700); }
 .pw .pw-primary:disabled { background: var(--vtx-line); color: var(--soft); cursor: default; }
-.pw :is(.pw-filters, .pw-gov) :is(input, select, textarea) { font: inherit; font-weight: 400; font-size: 16px; width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid var(--vtx-outline); border-radius: 8px; background: #fff; color: inherit; }
+.pw :is(.pw-filters, .pw-gov, .pw-send) :is(input, select, textarea) { font: inherit; font-weight: 400; font-size: 16px; width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid var(--vtx-outline); border-radius: 8px; background: #fff; color: inherit; }
 .pw-filters { display: flex; flex-wrap: wrap; gap: 12px; }
 .pw-filters label { flex: 1 1 200px; }
 .pw-filters label:first-child { flex: 3 1 280px; }
@@ -103,7 +103,7 @@
 .pw-open { display: grid; place-items: center; min-height: 40px; padding: 0 14px; border: 1px solid var(--vtx-outline); border-radius: 8px; color: var(--vtx-plum-900); font-weight: 600; text-decoration: none; }
 .pw-open:hover { background: var(--vtx-plum-50); }
 .pw-open[data-main="true"] { background: var(--vtx-plum-600); border-color: var(--vtx-plum-600); color: #fff; }
-.pw-gov label { display: grid; gap: 4px; font-weight: 600; }
+.pw-gov label, .pw-send label { display: grid; gap: 4px; font-weight: 600; }
 .pw-gov dl { display: grid; gap: 10px; }
 .pw-gov dt { color: var(--soft); font-size: 13px; }
 .pw-hash { display: block; color: var(--soft); overflow-wrap: anywhere; }
@@ -183,3 +183,4 @@
 .pw-import summary { cursor: pointer; color: var(--vtx-plum-700); }
 .pw .pw-import .pw-caution, .pw .pw-import .pw-error { margin: 0 !important; border-radius: 8px; padding: 10px 12px; font-size: 14px; }
 @media (max-width: 900px) { .pw-follow-row { grid-template-columns: minmax(0, 1fr); } }
+.pw-tests td:first-child .pw-wide { min-width: 300px; }

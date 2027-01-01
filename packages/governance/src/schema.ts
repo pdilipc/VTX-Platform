@@ -26,6 +26,9 @@ CREATE TABLE IF NOT EXISTS rule_versions (
   cso_approval       jsonb,
   PRIMARY KEY (rule_id, semantic_version)
 );
+-- Everything in a written pathway besides its rules. Empty for the rules from Verada's own documents.
+ALTER TABLE rule_versions ADD COLUMN IF NOT EXISTS pathway_content jsonb;
+ALTER TABLE rule_versions ADD COLUMN IF NOT EXISTS pathway_sha256 text;
 CREATE UNIQUE INDEX IF NOT EXISTS one_live_version_per_rule ON rule_versions (rule_id) WHERE status = 'APPROVED_ACTIVE';
 
 CREATE OR REPLACE FUNCTION guard_rule_version() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -41,8 +44,8 @@ BEGIN
       RAISE EXCEPTION 'rule identity cannot change';
     END IF;
     IF OLD.status NOT IN ('DRAFT','VERIFIED') AND
-       (NEW.jdm_graph, NEW.jdm_sha256, NEW.authored_by, NEW.authored_at, NEW.change_summary, NEW.contributors)
-         IS DISTINCT FROM (OLD.jdm_graph, OLD.jdm_sha256, OLD.authored_by, OLD.authored_at, OLD.change_summary, OLD.contributors) THEN
+       (NEW.jdm_graph, NEW.jdm_sha256, NEW.authored_by, NEW.authored_at, NEW.change_summary, NEW.contributors, NEW.pathway_content, NEW.pathway_sha256)
+         IS DISTINCT FROM (OLD.jdm_graph, OLD.jdm_sha256, OLD.authored_by, OLD.authored_at, OLD.change_summary, OLD.contributors, OLD.pathway_content, OLD.pathway_sha256) THEN
       RAISE EXCEPTION 'rule version % v% is % and cannot be edited', OLD.rule_id, OLD.semantic_version, OLD.status;
     END IF;
     IF OLD.status NOT IN ('DRAFT','VERIFIED') AND
@@ -61,7 +64,8 @@ BEGIN
     END IF;
   END IF;
   IF NEW.status = 'APPROVED_ACTIVE' THEN
-    IF NEW.cso_approval IS NULL OR NEW.cso_approval->>'jdmGraphSha256' IS DISTINCT FROM NEW.jdm_sha256 THEN
+    IF NEW.cso_approval IS NULL OR NEW.cso_approval->>'jdmGraphSha256' IS DISTINCT FROM NEW.jdm_sha256
+       OR NEW.cso_approval->>'pathwaySha256' IS DISTINCT FROM NEW.pathway_sha256 THEN
       RAISE EXCEPTION 'a live rule needs a CSO approval over its exact hash';
     END IF;
     IF NEW.contributors ? (NEW.cso_approval->>'registration') THEN

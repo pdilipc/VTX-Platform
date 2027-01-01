@@ -16,10 +16,22 @@ The engine skips a cell it cannot read without saying so, so a typing mistake in
 Files with formulas, dates, merged cells or repeated headings are refused, with the cell named.
 
 ## Not built yet
-- Sending a written pathway to the Clinical Safety Officer. There is no route for it, so a written pathway cannot go live.
 - Running the CIFU schedule for patients.
 - Each patient's own thresholds in a written pathway.
 
 ## Added in session 7
 - Three finished examples load on test systems only (`packages/mod-02-pathways/src/examples.ts`). They stay drafts. Their limits are not approved for care.
 - The hosted demo runs the real API routes and SQL in the page instead of on a public server. The demo's releases are recorded but not written to a signed Git repository.
+
+## Added in session 8
+- **What may be missing.** A pathway with several stages meets patients whose later results do not exist yet. A rule column whose field starts with `canBeMissing.` names what may be missing for the patients in that row, or "Everything" for an answer that cannot wait, such as a red flag. The screen lists what was missing. An impossible value is never excused by a named item. Pathways that give an alert level (red, amber, green) do not have this. Without the column, a missing value holds the patient as before.
+- **The sleep example is now the whole pathway** in VCL-CLIN-002A v2.9, with one result for each route. It replaces the Stage 3 table. It is a draft: the signed v2.9.1 is unchanged.
+
+## Added in session 9: sending a written pathway to the CSO
+- **The signature covers the whole pathway.** It is sent as a rule version that also carries everything besides the rules (`pathway_content`, with its own hash). The security key signs both hashes, the released file holds both, and a version whose rules or content no longer match does not run.
+- **The server decides if it is ready.** It repeats the "what is left" checks, asks the engine about every cell, and runs the safety tests itself. All must pass.
+- **Nobody who ever saved the pathway can sign it**, not only the last person.
+- While the CSO has it, it cannot be edited. A returned version keeps its number. After a signed one, the next send starts the next minor version, and the signed one stays in use until then.
+- The CSO sees the rules row by row, and the rest as plain lines (`describePathway`), with new and removed lines marked. A new setting for authors must be added there too, or it would be signed unseen. Box positions on the diagram are covered by the signature but not shown.
+- A signed written pathway can run through the runtime route, for made-up patients only.
+- The column additions are safe for databases that already exist.

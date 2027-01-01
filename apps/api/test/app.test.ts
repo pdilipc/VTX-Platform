@@ -9,9 +9,10 @@ import {
   createDevReleaseRepo, GitReleasePublisher, isolatedGitEnv, openPostgres, wrapPglite, saveDraft, recordVerification, submitForReview,
   verifyAuditChain, verifySignOffEvidence, type Db, type SignOffEvidence, type StaffUser,
 } from "@vtx/governance";
-import { graphHash, type JdmGraph, type VtxRuleEnvelope } from "@vtx/rules-core";
+import { canonicalSha256, graphHash, type JdmGraph, type VtxRuleEnvelope } from "@vtx/rules-core";
 import { buildApp } from "../src/app.js";
 import { DEV_STAFF } from "../src/auth.js";
+import { loadExamplePathways } from "../src/authored-routes.js";
 import { DEMO_RULE, loadDemoData } from "../src/demo-data.js";
 import { SoftKey } from "./soft-key.js";
 
@@ -243,6 +244,96 @@ describe("CSO sign-off (US-10)", () => {
     expect([await statusOf("2.9.0"), await statusOf("2.9.1")]).toEqual(["APPROVED_ACTIVE", "PENDING_CSO_REVIEW"]);
     expect([git("rev-parse", "HEAD"), git("status", "--porcelain"), git("tag", "--list")]).toEqual([head, "", ""]);
     expect((await sign(cso, key)).status).toBe(200); // and it works once fixed
+  });
+});
+
+describe("a pathway a clinician wrote", () => {
+  const ID = "EXAMPLE-HEART-FAILURE", one = `/api/v1/authored-pathways/${ID}`;
+  const reviewUrl = (v: string) => `/api/v1/governance/rules/${ID}/versions/${v}`;
+  const form = { hazardLogId: "HAZ-VTX-003", safetyRationale: "Every limit was checked against the clinic's protocol.", changeSummary: "Clearer purpose for the ward team." };
+
+  it("is sent, returned, corrected, signed as a whole, run, and changed again", async () => {
+    await loadExamplePathways(db);
+    const author = await as("u-banerjee"), cso = await as("u-patel");
+    const opened = (await author.get(one)).body;
+    expect(opened.review).toBeNull();
+    expect((await cso.post(`${one}/submit`, { ...form, openedVersion: 1 })).status).toBe(403);
+    expect((await author.post(`${one}/submit`, { ...form, openedVersion: 2 })).body.error).toBe("CHANGED_SINCE_OPENED");
+    // A cell the engine cannot read, and a test that fails, are caught here, whatever the browser showed.
+    const save = async (content: object, openedVersion: number) => (await author.post(`${one}/save`, { content, openedVersion })).body;
+    const broken = structuredClone(opened.content);
+    const table = broken.graph.nodes.find((n: any) => n.type === "decisionTableNode").content;
+    const column = table.inputs.find((c: any) => table.rules[0][c.id]?.trim());
+    table.rules[0][column.id] = "=> banana split";
+    await save(broken, 1);
+    expect((await author.post(`${one}/submit`, { ...form, openedVersion: 2 })).body).toMatchObject({ error: "PATHWAY_NOT_FINISHED", message: expect.stringContaining("cannot be read") });
+    const wrong = structuredClone(opened.content);
+    const t = wrong.tests.findIndex((x: any) => x.expected !== "HOLD"), other = wrong.tests.find((x: any) => x.expected !== "HOLD" && x.expected !== wrong.tests[t].expected);
+    wrong.tests.push({ ...wrong.tests[t], id: "wrong-test", name: "Wrong on purpose", expected: other.expected });
+    await save(wrong, 2);
+    expect((await author.post(`${one}/submit`, { ...form, openedVersion: 3 })).body).toMatchObject({ error: "TESTS_FAILED", message: expect.stringContaining("Wrong on purpose") });
+    await save(opened.content, 3);
+
+    const sent = await author.post(`${one}/submit`, { ...form, openedVersion: 4 });
+    expect(sent).toMatchObject({ status: 200, body: { review: { semanticVersion: "1.0.0", state: "WITH_CSO", same: true, live: null } } });
+    const better = { ...opened.content, purpose: "Adults at home after a heart failure admission, checked every day." };
+    expect((await author.post(`${one}/save`, { content: better, openedVersion: 4 })).body.error).toBe("WITH_THE_CSO");
+    expect((await author.post(`${one}/submit`, { ...form, openedVersion: 4 })).body.error).toBe("WITH_THE_CSO");
+    const review = (await cso.get(`${reviewUrl("1.0.0")}/review`)).body;
+    expect(review).toMatchObject({ blockers: [], live: null, livePathwayContent: null, pathwayContent: { name: opened.content.name, checkIn: opened.content.checkIn, followUps: opened.content.followUps } });
+    expect((await cso.get("/api/v1/governance/reviews")).body).toContainEqual(expect.objectContaining({ ruleId: ID, name: opened.content.name }));
+    expect((await author.get("/api/v1/pathways")).body.some((v: any) => v.ruleId === ID)).toBe(false);
+
+    await cso.post(`${reviewUrl("1.0.0")}/return`, { notes: "Say in the purpose how often they are checked." });
+    expect((await author.get(one)).body.review).toMatchObject({ state: "RETURNED", feedback: { notes: "Say in the purpose how often they are checked." } });
+    await save(better, 4);
+    expect((await author.post(`${one}/submit`, { ...form, openedVersion: 5 })).body.review).toMatchObject({ semanticVersion: "1.0.0", state: "WITH_CSO" });
+
+    const key = await enrol(cso, "u-patel");
+    expect(await sign(cso, key, reviewUrl("1.0.0"))).toMatchObject({ status: 200 });
+    const file = <T>(f: string) => JSON.parse(readFileSync(join(repo, f), "utf8")) as T;
+    const envelope = file<VtxRuleEnvelope>("rules/released/example-heart-failure-v1.0.0.vtx.json");
+    const evidence = file<SignOffEvidence>("rules/sign-offs/example-heart-failure-v1.0.0.sign-off.json");
+    await verifySignOffEvidence(envelope, evidence);
+    // Changing the check-in wording alone breaks the signature, even if its own hash is redone to match.
+    const edited = { ...envelope.pathwayContent, purpose: "Changed afterwards" };
+    await expect(verifySignOffEvidence({ ...envelope, pathwayContent: edited }, evidence)).rejects.toThrow();
+    await expect(verifySignOffEvidence({ ...envelope, pathwayContent: edited, csoApproval: { ...envelope.csoApproval!, pathwaySha256: canonicalSha256(edited) } }, evidence)).rejects.toThrow(/does not match/);
+    expect((await author.get(one)).body.review).toMatchObject({ state: "SIGNED", same: true, live: "1.0.0" });
+    expect((await author.post(`${one}/submit`, { ...form, openedVersion: 5 })).body.error).toBe("NOTHING_CHANGED");
+
+    const hub = await as("u-hub");
+    const run = () => hub.post("/api/v1/runtime/evaluate", { ruleId: ID, patientRef: "SYN-9001", input: {} });
+    expect((await run()).body).toMatchObject({ semanticVersion: "1.0.0", outcome: { kind: "HOLD" } });
+
+    // Only the check-in wording changes: the rules are the same, and it still needs a new signature.
+    const reworded = structuredClone(better);
+    reworded.checkIn.steps[0].text += " Please answer today.";
+    expect((await save(reworded, 5)).review).toMatchObject({ state: "SIGNED", same: false });
+    expect((await author.post(`${one}/submit`, { ...form, changeSummary: "short", openedVersion: 6 })).status).toBe(422);
+    expect((await author.post(`${one}/submit`, { ...form, openedVersion: 6 })).body.review).toMatchObject({ semanticVersion: "1.1.0", state: "WITH_CSO", live: "1.0.0" });
+    expect((await cso.get(`${reviewUrl("1.1.0")}/review`)).body).toMatchObject({ diff: { identical: true }, livePathwayContent: { checkIn: better.checkIn }, pathwayContent: { checkIn: reworded.checkIn } });
+
+    // Behind the database's back: what runs must be what was signed.
+    await db.query("ALTER TABLE rule_versions DISABLE TRIGGER ALL");
+    await db.query(`UPDATE rule_versions SET pathway_content = jsonb_set(pathway_content, '{purpose}', '"Changed"') WHERE rule_id = $1`, [ID]);
+    await db.query("ALTER TABLE rule_versions ENABLE TRIGGER ALL");
+    expect((await run()).body).toMatchObject({ message: expect.stringContaining("does not match the hash") });
+    expect((await cso.get(`${reviewUrl("1.1.0")}/review`)).body.blockers.map((b: any) => b.code)).toContain("GRAPH_HASH_MISMATCH");
+  });
+
+  it("cannot be signed by anyone who ever worked on it, and the database locks it once sent", async () => {
+    await loadExamplePathways(db);
+    const author = await as("u-banerjee");
+    const { content } = (await author.get(one)).body;
+    // The CSO is made to look like an earlier author.
+    await db.query("INSERT INTO authored_pathways SELECT pathway_id, 2, owner_org, content, sha256, jsonb_build_object('name', 'Dr R. Patel', 'registration', $2::text), saved_at FROM authored_pathways WHERE pathway_id = $1", [ID, DEV_STAFF.find((s) => s.userId === "u-patel")!.registration]);
+    expect((await author.post(`${one}/save`, { content: { ...content, purpose: "Saved last by somebody else entirely." }, openedVersion: 2 })).status).toBe(200);
+    expect((await author.post(`${one}/submit`, { ...form, openedVersion: 3 })).status).toBe(200);
+    const review = (await (await as("u-patel")).get(`${reviewUrl("1.0.0")}/review`)).body;
+    expect(review.blockers).toHaveLength(1);
+    expect((await (await as("u-patel")).post(`${reviewUrl("1.0.0")}/sign-off/begin`, { attestation: ATTEST })).status).toBe(403);
+    await expect(db.query(`UPDATE rule_versions SET pathway_content = '{}'::jsonb WHERE rule_id = $1`, [ID])).rejects.toThrow();
   });
 });
 

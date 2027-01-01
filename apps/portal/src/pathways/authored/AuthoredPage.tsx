@@ -8,6 +8,7 @@ import { loadCellCheck } from "../files/cell-check";
 import { Workspace } from "../index";
 import { Collects } from "./Collects";
 import { FollowUps } from "./FollowUps";
+import { ReviewState, Send } from "./Send";
 import { Tests } from "./Tests";
 import type { Store, Stored } from "./store";
 
@@ -37,7 +38,8 @@ function Editor({ stored, setStored, store, author, engine, file, onBack }: { st
   const [check, setCheck] = useState<CellCheck>();
   const [message, setMessage] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const readOnly = !author;
+  const withCso = stored.review?.state === "WITH_CSO";
+  const readOnly = !author || withCso;
   const definition = useMemo(() => definitionOf(stored.id, doc), [stored.id, doc]);
   const problems = useMemo(() => authoredProblems(stored.id, doc, used, check), [stored.id, doc, used, check]);
   const edited = useMemo(() => print(doc) !== print(stored.content), [doc, stored.content]);
@@ -69,11 +71,12 @@ function Editor({ stored, setStored, store, author, engine, file, onBack }: { st
       <p className="pw-back"><button className="pw-link" onClick={onBack}>Back to pathways</button></p>
       <header className="pw-head">
         <div><h1>{doc.name}</h1><p>Draft {stored.version}, saved {stored.savedBy ? `by ${stored.savedBy.name}, ` : "in this browser, "}{when(stored.savedAt)}{edited && <b> · not saved</b>}</p></div>
-        {author && <div className="pw-actions">
+        {!readOnly && <div className="pw-actions">
           {edited && <button onClick={() => { setDoc(stored.content); setRound((n) => n + 1); setMessage(undefined); }}>Undo all edits</button>}
           <button className="pw-primary" disabled={!edited || busy} onClick={save}>{busy ? "Saving…" : "Save draft"}</button>
         </div>}
       </header>
+      <ReviewState review={stored.review} />
       {message && <p className="ci-message" role="status">{message}</p>}
       <nav className="pw-tabs pw-parts" aria-label="Parts of the pathway">
         {TABS.map(([k, l]) => <button key={k} aria-current={tab === k ? "page" : undefined} onClick={() => setTab(k)}>{l}{left(k) > 0 && <span className="pw-left">{left(k)}<span className="pw-sr"> to do</span></span>}</button>)}
@@ -81,7 +84,11 @@ function Editor({ stored, setStored, store, author, engine, file, onBack }: { st
       {tab !== "readings" && left(tab) > 0 && !(tab === "check-in" && doc.checkIn.steps.length) && (
         <details className="ci-problems"><summary>{left(tab) === 1 ? "1 thing" : `${left(tab)} things`} left to do here</summary><ul>{problems.filter((p) => p.part === tab).map((p) => <li key={p.message}>{p.message}</li>)}</ul></details>
       )}
-      {tab === "readings" && <Collects doc={doc} onChange={(d) => { setDoc(d); }} readOnly={readOnly} problems={problems} names={TABS} onOpen={setTab} />}
+      {tab === "readings" && <Collects doc={doc} onChange={(d) => { setDoc(d); }} readOnly={readOnly} problems={problems} names={TABS} onOpen={setTab} next={
+        readOnly || problems.length || (stored.review?.state === "SIGNED" && stored.review.same && !edited) ? null
+          : !store.submit ? <p className="pw-info">Sign in to the staff portal to send it to the Clinical Safety Officer.</p>
+          : edited ? <p className="pw-info">Save the draft, then you can send it to the Clinical Safety Officer.</p>
+          : <Send key={stored.version} first={!stored.review} onSend={async (f) => { setStored(await store.submit!(stored.id, stored.version, f)); setMessage(undefined); }} />} />}
       {tab === "check-in" && (doc.checkIn.steps.length || readOnly ? null : (
         <p className="pw-info">Add your own steps below{doc.readings.length > 0 && <>, or <button className="pw-inline" onClick={() => { setDoc({ ...doc, checkIn: checkInFromReadings(doc.readings) }); setRound((n) => n + 1); }}>start with one step for each reading</button></>}.</p>
       ))}
@@ -89,7 +96,7 @@ function Editor({ stored, setStored, store, author, engine, file, onBack }: { st
       {tab === "rules" && <Workspace key={`r${round}`} pathway={definition} engine={engine} start={doc.graph} label="" readOnly={readOnly} own={{ onGraph: (graph) => setDoc((d) => ({ ...d, graph })), onUpload: replaceRules }} />}
       {tab === "follow-up" && <FollowUps value={doc.followUps} readOnly={readOnly} onChange={(followUps) => setDoc({ ...doc, followUps })} />}
       {tab === "tests" && <Tests doc={doc} definition={definition} engine={engine} readOnly={readOnly} onChange={(tests) => setDoc({ ...doc, tests })} />}
-      {upload && author && <ImportDialog file={upload} graph={doc.graph} fields={definition.fields} own onClose={() => setUpload(undefined)} onApply={(g) => { setUpload(undefined); replaceRules(g); }} />}
+      {upload && !readOnly && <ImportDialog file={upload} graph={doc.graph} fields={definition.fields} own onClose={() => setUpload(undefined)} onApply={(g) => { setUpload(undefined); replaceRules(g); }} />}
     </div>
   );
 }

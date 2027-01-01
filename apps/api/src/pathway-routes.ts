@@ -49,7 +49,7 @@ export function registerPathwayRoutes(app: FastifyInstance, d: { db: Db; session
   app.get(base, async (req) => {
     const user = allow(req, "rule:read");
     const rows = await listVersions(d.db, ["DRAFT", "VERIFIED", "PENDING_CSO_REVIEW", "APPROVED_ACTIVE", "SUPERSEDED"]);
-    return rows.filter((v) => user.orgIds.includes(v.ownerOrg))
+    return rows.filter((v) => user.orgIds.includes(v.ownerOrg) && !v.pathwayContent) // written pathways have their own list
       .sort((a, b) => a.ruleId.localeCompare(b.ruleId) || compareVersions(b.semanticVersion, a.semanticVersion)).map(summary);
   });
   app.get(`${base}/hazards`, async (req) => { allow(req, "rule:read"); return HAZARDS.map(({ id, situation }) => ({ id, situation })); });
@@ -102,6 +102,7 @@ export function registerPathwayRoutes(app: FastifyInstance, d: { db: Db; session
   app.post<{ Params: Ref; Body: { hazardLogId: string; safetyRationale: string } }>(`${one}/submit`, body({ hazardLogId: text(20), safetyRationale: text(4000) }), async (req) => {
     const user = allow(req, "rule:submit");
     const v = await open(user, req.params);
+    suiteFor(v.ruleId);
     const loose = unconnectedSteps(v.jdmGraph);
     if (loose.length) throw new GovernanceError(422, "STEPS_NOT_CONNECTED", `Connect or remove these steps first, because they do not affect any patient: ${loose.join(", ")}.`);
     return summary(await submitForReview(d.db, user, v.ruleId, v.semanticVersion, req.body.hazardLogId, req.body.safetyRationale));

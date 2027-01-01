@@ -60,6 +60,7 @@ To see the same thing locally: `pnpm --filter @vtx/portal build:demo`, then serv
 1. Sign in as Dr S. Banerjee, open Pathways and press New pathway. Start blank, from an Excel or JSON file, or from a copy of Virtual Ward.
 2. Work through the tabs. "What is left" lists what is still to do. Save draft keeps every version.
 3. On the Rules tab, Upload checks a file before it replaces anything, and Download gives Excel or JSON. See `docs/adr/0012-pathways-written-by-clinicians.md`.
+4. When nothing is left to do, send it from the Pathway tab. Another person, the CSO, opens it in the review queue, then signs or returns it.
 
 ### Try the patient check-in builder (synthetic data)
 1. Sign in as Dr S. Banerjee and open Pathways, then "Open the Virtual Ward check-in". The wording and alerts are placeholders.

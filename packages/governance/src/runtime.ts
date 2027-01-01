@@ -7,12 +7,12 @@
  * version it started with, and is recorded against that version.
  */
 import { randomUUID } from "node:crypto";
-import { graphHash, type JdmGraph } from "@vtx/rules-core";
+import type { JdmGraph } from "@vtx/rules-core";
 import { recordAudit } from "./audit.js";
 import type { Db } from "./db.js";
 import { GovernanceError } from "./errors.js";
 import { requirePermission, type StaffUser } from "./rbac.js";
-import { compareVersions, listVersions, liveVersion, runProblem, RULE_OWNER_ORG, type RuleVersion } from "./rules-store.js";
+import { compareVersions, isAsSigned, listVersions, liveVersion, runProblem, RULE_OWNER_ORG, type RuleVersion } from "./rules-store.js";
 
 export interface EvaluatorResult {
   outcome: { kind: string; label: string; action: string; sla?: string; decidedBy: string; cautions: string[] };
@@ -20,7 +20,7 @@ export interface EvaluatorResult {
   ruleOutput: Record<string, unknown>;
 }
 /** The engine and the data-quality gate. Null: this rule has no gate, so it must not run. */
-export type Evaluator = (ruleId: string) => ((graph: JdmGraph, input: Record<string, unknown>) => Promise<EvaluatorResult>) | null;
+export type Evaluator = (v: RuleVersion) => ((graph: JdmGraph, input: Record<string, unknown>) => Promise<EvaluatorResult>) | null;
 /** Commits to the patient's record. decisionId is the same on every retry, so the record can drop duplicates. */
 export type RecordWriter = (d: Decision) => Promise<{ compositionUid: string }>;
 
@@ -53,8 +53,8 @@ export class RuntimeService {
     const started = performance.now();
     const v = await liveVersion(this.db, req.ruleId);
     if (!v) throw new GovernanceError(503, "NO_LIVE_RULE", `${req.ruleId} has no live version. A clinician must assess this patient.`);
-    const run = this.evaluator(req.ruleId);
-    const tampered = v.csoApproval && graphHash(v.jdmGraph) !== v.csoApproval.jdmGraphSha256;
+    const run = this.evaluator(v);
+    const tampered = v.csoApproval && !isAsSigned(v);
     const problem = runProblem(v) ?? (run ? null : "It has no data-quality gate.");
     if (problem || !run) {
       await recordAudit(this.db, {
@@ -108,7 +108,7 @@ export class RuntimeService {
   }
 
   private ledger(v: RuleVersion, live: RuleVersion | undefined): LedgerVersion {
-    const problem = runProblem(v) ?? (this.evaluator(v.ruleId) ? null : "It has no data-quality gate.");
+    const problem = runProblem(v) ?? (this.evaluator(v) ? null : "It has no data-quality gate.");
     const a = v.csoApproval!;
     return {
       semanticVersion: v.semanticVersion, status: v.status as LedgerVersion["status"], jdmGraphSha256: v.jdmSha256, signedBy: a.signedBy, signedAtUtc: a.signedAtUtc,

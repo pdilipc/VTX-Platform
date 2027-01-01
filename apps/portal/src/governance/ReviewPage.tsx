@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { startAuthentication } from "@simplewebauthn/browser";
 import type { Review, SignOffPayload } from "@vtx/governance";
 import { ApiError, post, when } from "../api";
 import { Button, Card, Chip, Loading, Note, Title, useGet, type Tone } from "../ui";
 import { DiffView } from "./DiffView";
 
+const PathwayParts = lazy(() => import("./PathwayParts"));
 const band: Record<string, Tone> = { LOW: "ok", MODERATE: "warn", HIGH: "bad", UNACCEPTABLE: "bad" };
 type Begin = { challengeId: string; payload: SignOffPayload; options: Parameters<typeof startAuthentication>[0]["optionsJSON"] };
 type Done = { approval: { gitReleaseTag: string; signedAtUtc: string }; commit: string; pushed: boolean };
@@ -52,14 +53,16 @@ export function ReviewPage({ ruleId, version }: { ruleId: string; version: strin
     <div className="space-y-5">
       <a href="#/reviews" className="block text-sm text-plum-600 underline underline-offset-2">Back to the review queue</a>
       <Card className="flex flex-wrap items-center justify-between gap-3">
-        <Title sub={r.live ? `${r.csoApproval ? `v${r.live.semanticVersion}, which it replaced,` : `Live v${r.live.semanticVersion}`} compared with ${r.csoApproval ? "" : "candidate "}v${r.semanticVersion}` : `v${r.semanticVersion}, with no live version to compare`}>{r.ruleId}</Title>
+        <Title sub={r.live ? `${r.csoApproval ? `v${r.live.semanticVersion}, which it replaced,` : `Live v${r.live.semanticVersion}`} compared with ${r.csoApproval ? "" : "candidate "}v${r.semanticVersion}` : `v${r.semanticVersion}, with no live version to compare`}>{typeof r.pathwayContent?.name === "string" ? r.pathwayContent.name : r.ruleId}</Title>
         <div className="flex flex-wrap gap-2"><Chip tone={r.status === "APPROVED_ACTIVE" ? "ok" : "warn"}>{r.status}</Chip><Chip wrap>{summary(r)}</Chip></div>
       </Card>
       <div className="grid grid-cols-1 items-start gap-5 min-[1200px]:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="space-y-4">
-          {r.diff.identical && <Note tone="warn">The clinical logic is identical to the live version.</Note>}
+          {r.diff.identical && r.live && <Note tone="warn">{r.pathwayContent ? "The rules are the same as the live version. What changed is marked further down." : "The clinical logic is identical to the live version."}</Note>}
           {g.changed && <Note tone="warn"><b>Guardrail envelope changed:</b> {range(g.before)} → {range(g.after)}</Note>}
+          {r.pathwayContent && <h2 className="font-semibold">Rules</h2>}
           <DiffView diff={r.diff} />
+          {r.pathwayContent && <Suspense fallback={null}><h2 className="font-semibold">The rest of the pathway</h2><PathwayParts now={r.pathwayContent} live={r.livePathwayContent} /></Suspense>}
         </div>
         <Card className="space-y-4 min-[1200px]:sticky min-[1200px]:top-5">
           <h2 className="font-semibold">Safety evidence and sign-off</h2>
@@ -71,7 +74,8 @@ export function ReviewPage({ ruleId, version }: { ruleId: string; version: strin
             {r.safetyRationale && <><dt>Rationale</dt><dd>{r.safetyRationale}</dd></>}
           </dl>
           <div><p className="text-sm font-semibold">Canonical SHA-256 {waiting && "to sign"}</p>
-            <code className="mt-1 block break-all rounded-lg bg-plum-900 p-3 text-xs text-white">{r.jdmGraphSha256}</code></div>
+            <code className="mt-1 block break-all rounded-lg bg-plum-900 p-3 text-xs text-white">{r.jdmGraphSha256}</code>
+            {r.pathwaySha256 && <><p className="mt-2 text-xs text-soft">The line above covers the rules. This one covers the rest of the pathway. Your key signs both.</p><code className="mt-1 block break-all rounded-lg bg-plum-900 p-3 text-xs text-white">{r.pathwaySha256}</code></>}</div>
 
           {r.csoApproval && <Note tone="ok"><b>Signed by {r.csoApproval.signedBy}</b> ({r.csoApproval.registration}), {when(r.csoApproval.signedAtUtc)}<p className="mt-1">{r.csoApproval.attestation}</p><p className="mt-1 break-all text-xs">{r.csoApproval.gitReleaseTag}</p></Note>}
           {done && !done.pushed && <Note tone="warn">Released here, but the Git server did not accept the tag. Ask a platform admin to push it.</Note>}

@@ -8,7 +8,7 @@ function List({ items, empty }: { items: QueueItem[]; empty: string }) {
     <ul className="mt-3 divide-y divide-line">
       {items.map((r) => (
         <li key={`${r.ruleId}@${r.semanticVersion}`} className="py-3">
-          <a className="font-semibold text-plum-600 underline underline-offset-2" href={`#/reviews/${encodeURIComponent(r.ruleId)}/${r.semanticVersion}`}>{r.ruleId} v{r.semanticVersion}</a>
+          <a className="font-semibold text-plum-600 underline underline-offset-2" href={`#/reviews/${encodeURIComponent(r.ruleId)}/${r.semanticVersion}`}>{r.name ?? r.ruleId} v{r.semanticVersion}</a>
           <span className="ml-2 text-sm text-soft">{r.liveVersion ? `replaces live v${r.liveVersion}` : "first release"}</span>
           {r.hazardLogId && <span className="ml-2"><Chip>{r.hazardLogId}</Chip></span>}
           <p className="mt-1 text-sm">{r.changeSummary}</p>

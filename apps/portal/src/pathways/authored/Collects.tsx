@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { DETAILS, detailFrom, resultColumns, setItems, type AuthoredPathway, type AuthoredProblem, type Detail, type Part } from "@vtx/mod-02-pathways";
 import { ReadingPicker } from "./Home";
 
 /** What the pathway is for, what it collects, and what is left to do. */
-export function Collects({ doc, onChange, readOnly, problems, names, onOpen }: {
-  doc: AuthoredPathway; onChange: (d: AuthoredPathway) => void; readOnly: boolean; problems: AuthoredProblem[]; names: [Part, string][]; onOpen: (p: Part) => void;
+export function Collects({ doc, onChange, readOnly, problems, names, onOpen, next }: {
+  doc: AuthoredPathway; onChange: (d: AuthoredPathway) => void; readOnly: boolean; problems: AuthoredProblem[]; names: [Part, string][]; onOpen: (p: Part) => void; next: ReactNode;
 }) {
   const [adding, setAdding] = useState("");
   const setDetail = (i: number, d: Detail) => onChange({ ...doc, details: doc.details.map((x, j) => (j === i ? d : x)) });
@@ -57,18 +57,18 @@ export function Collects({ doc, onChange, readOnly, problems, names, onOpen }: {
           <h2>The result</h2>
           <label>Which column of the rules gives the answer?<select disabled={readOnly} value={results.some(([f]) => f === doc.resultField) ? doc.resultField : ""} onChange={(e) => onChange({ ...doc, resultField: e.target.value, tests: doc.tests.map((t) => (t.expected === "HOLD" ? t : { ...t, expected: "" })) })}>
             <option value="" disabled>Choose…</option>{results.map(([f, n]) => <option key={f} value={f}>{n}</option>)}</select></label>
-          <p className="pw-meta">If anything is missing, the patient is always held for review. This cannot be switched off.</p>
+          <p className="pw-meta">If anything is missing, the patient is held for review. Only a rule row can allow it, by naming what may be missing in a "Can be missing" column.</p>
         </section>
       </div>
       <aside className="pw-card pw-todo" aria-label="What is left">
-        <h2>{problems.length ? "What is left" : "Ready for its next step"}</h2>
+        <h2>{problems.length ? "What is left" : "Everything is in place"}</h2>
         {names.map(([part, name]) => { const list = problems.filter((p) => p.part === part); return (
           <div key={part}>
             <h3>{part === "readings" ? name : <button className="pw-link" onClick={() => onOpen(part)}>{name}</button>}</h3>
             {list.length ? <ul>{list.slice(0, 4).map((p) => <li key={p.message}>{p.message}</li>)}{list.length > 4 && <li>and {list.length - 4} more</li>}</ul> : <p className="pw-done">✓ {part === "follow-up" && !doc.followUps.length ? "None planned" : "Nothing left to do"}</p>}
           </div>
         ); })}
-        <p className="pw-info">Sending a whole new pathway to the CSO is not built yet, so it stays a draft.</p>
+        {next}
       </aside>
     </div>
   );
