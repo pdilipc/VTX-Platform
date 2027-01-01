@@ -4,6 +4,7 @@ import { PATHWAY_IDS, type PathwayKey } from "@vtx/mod-01-mdt/roles";
 import { get, post, SIGNED_IN, type Me } from "./api";
 import logo from "./assets/verada-logo.png";
 import { Button, Card, Note, Title } from "./ui";
+import { SwitchRole } from "./signin/SwitchRole";
 import { SignIn } from "./signin/SignIn";
 import { ReviewQueue } from "./governance/ReviewQueue";
 import { ReviewPage } from "./governance/ReviewPage";
@@ -138,6 +139,7 @@ export function App() {
         <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-4 py-2 text-sm md:px-6">
           <span className="mr-auto text-soft">Test version with made-up patients. Not for clinical use.</span>
           <span><b className="font-semibold">{me.name}</b>, {me.jobTitle}</span>
+          <SwitchRole key={`role ${turn}`} me={me} />
           <WalkMenu key={turn} />
           <Button onClick={signOut}>Sign out</Button>
         </header>

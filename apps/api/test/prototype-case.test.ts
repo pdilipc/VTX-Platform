@@ -360,3 +360,9 @@ it("turns the plain rehab task of a demo saved before S21 into the rehab decisio
   expect(p.loop!.rehab).toMatchObject({ phase: "DECIDE", holder: { name: "Dr L. Osei" } });
   expect(p.tasks.some((t) => t.title.startsWith("recoveriX and PT"))).toBe(false);
 }, 30_000);
+
+it("keeps Margaret's own plan under her ward doctor, however often the example is loaded", async () => {
+  await loadMdtDemo(db, new StubEhr());
+  const { plans } = (await (await as("u-rao")).get<PatientPage>("/api/v1/mdt/patients/SYN-0006")).body;
+  expect(plans.map((s) => [s.plan.version, s.status, s.plan.setBy.name])).toEqual([[1, "ACTIVE", "Dr K. Rao"]]);
+});

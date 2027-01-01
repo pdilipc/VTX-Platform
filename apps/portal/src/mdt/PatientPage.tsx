@@ -160,7 +160,7 @@ function Plan({ d, me, onSaved }: { d: Page; me: Me; onSaved: () => Promise<unkn
         </Card>
       ))}
       {active.length > 0 && <Rows heading="Plan in force" count={active.length} empty="">
-        {active.map((s) => <PlanCard key={s.planId} s={s} name={d.card?.name} startOpen older={d.plans.filter((o) => o.status === "SUPERSEDED" && o.plan.episodeId === s.plan.episodeId)} team={team.data!} canSet={canSet} onChange={() => setEditing(true)} />)}
+        {active.map((s) => <PlanCard key={s.planId} s={s} rule={rules.data!} name={d.card?.name} startOpen older={d.plans.filter((o) => o.status === "SUPERSEDED" && o.plan.episodeId === s.plan.episodeId)} team={team.data!} canSet={canSet} onChange={() => setEditing(true)} />)}
       </Rows>}
       {!active.length && ward && canSet && <p className="text-sm"><a className={link} href="#/plans">Write a plan on the Escalation plans page</a></p>}
     </div>

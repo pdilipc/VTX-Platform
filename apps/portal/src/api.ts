@@ -20,7 +20,7 @@ export const post = <T,>(path: string, body: unknown = {}) => send<T>("POST", pa
 
 /** Demo only: become another person. The portal then shows their screens without loading everything again. */
 export const SIGNED_IN = "vtx-signed-in";
-export const demoSignIn = async (userId: string) => { const me = await post<Me>("/auth/dev-sign-in", { userId }); return () => window.dispatchEvent(new CustomEvent(SIGNED_IN, { detail: me })); };
+export const demoSignIn = async (userId: string) => { const me = await post<Me>("/auth/dev-sign-in", { userId }); return Object.assign(() => { window.dispatchEvent(new CustomEvent(SIGNED_IN, { detail: me })); }, { me }); };
 
 export const when = (iso: string | null | undefined) =>
   iso ? new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(new Date(iso)) + " UTC" : "Not recorded";

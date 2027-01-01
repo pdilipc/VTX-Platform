@@ -116,3 +116,34 @@ export function walkTotals(v: LoopView) {
   const who = [...v.steps, ...(v.rehab?.steps.slice(1) ?? [])].map((s) => s.by);
   return { people: new Set(who).size, handovers: who.filter((w, i) => i > 0 && w !== who[i - 1]).length, steps: who.length };
 }
+
+/**
+ * The prototype's numbered workflows. Each one is a part of a walk-through. What has to happen before it is done for the
+ * person first, through the same rules, so that every workflow can start on its own.
+ */
+export const FLOWS = {
+  ALERT: { label: "Patient alert management", about: "From the overnight signal to the plan accepted and the loop closed.", after: null, scenarios: { WARD: "Infection monitoring ward", PAUSED: "Manage on pathway", HOSPITAL: "Red flag: 999", DISMISSED: "False alarm" } },
+  REHAB: { label: "Neurorehab lead decision", about: "Dr L. Osei decides on rehab during the infection, and the technician confirms.", after: "ALERT", scenarios: { WARD: "Pause rehab", MODIFIED: "Continue, modified" } },
+  WARD: { label: "Infection ward admission and discharge", about: "From the admission note through daily reviews to discharge back to the pathway.", after: "ALERT", scenarios: { WARD: "Infection monitoring ward" } },
+} as const satisfies Record<string, { label: string; about: string; after: string | null; scenarios: Partial<Record<Walk, string>> }>;
+export type Flow = keyof typeof FLOWS;
+export const isFlow = (x: string | null): x is Flow => !!x && Object.hasOwn(FLOWS, x);
+
+const range = (from: number, to: number) => Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i);
+/** Which steps of the walk-through a workflow shows. The others up to its last step are done for the person. */
+export function flowSteps(flow: Flow, walk: Walk): number[] {
+  const alert = ORDER[walk].length, rehab = alert + REHAB[walk].length, all = rehab + (walk === "WARD" ? WARD_DAYS.length + 2 : 0);
+  return flow === "ALERT" ? range(1, alert) : flow === "REHAB" ? range(alert + 1, rehab) : [...range(ORDER[walk].indexOf("SBAR") + 1, alert), ...range(rehab + 1, all)];
+}
+/** What the prototype offers at the end of a workflow. It carries on with the same example. */
+export const nextFlow = (flow: Flow, walk: Walk): Flow | null => (walk === "WARD" && flow !== "WARD" ? "WARD" : flow === "ALERT" && REHAB[walk].length ? "REHAB" : null);
+
+/** The time in the prototype's story. The record keeps the real time. */
+const STORY = ["07:42", "07:45", "09:50", "10:01", "11:00", "11:08", "11:20", "11:38", "11:45", "11:50", "12:05"];
+const LATER: Partial<Record<Walk, string[]>> = { MODIFIED: ["13:55", "14:50"], WARD: ["Tue 11:00", "Wed 11:00", "Fri 11:00", "Fri 11:15", "Fri 14:02"] };
+export const storyTime = (walk: Walk, n: number): string => (walk === "HOSPITAL" && n === 7 ? "11:10" : STORY[n - 1] ?? LATER[walk]?.[n - 1 - STORY.length] ?? "");
+/** From the signal at 02:10 to the end of the alert. */
+export function storyLength(walk: Walk): string {
+  const [h, m] = storyTime(walk, ORDER[walk].length).split(":").map(Number), min = h! * 60 + m! - 130;
+  return `${Math.floor(min / 60)} h ${min % 60} min`;
+}

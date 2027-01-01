@@ -1,7 +1,7 @@
 /** Development only. A made-up MDT and made-up work for Verada Clinics Ltd. Nobody here is real. */
 import type { EhrAdapter } from "@vtx/contracts";
 import type { Db } from "@vtx/governance";
-import { updateMember, PATHWAY_IDS, addCase, recordAssessment, type Answers, recordResult, ukDate, type CheckCode, addMember, createTask, listMembers, recordCheck, setDuty, confirmationsFor, FALLBACK, setPlan, type MemberInput, type TeamRole } from "@vtx/mod-01-mdt";
+import { updateMember, PATHWAY_IDS, addCase, recordAssessment, type Answers, recordResult, ukDate, type CheckCode, addMember, createTask, listMembers, recordCheck, setDuty, confirmationsFor, FALLBACK, activePlan, setPlan, type MemberInput, type TeamRole } from "@vtx/mod-01-mdt";
 import { DEV_STAFF } from "./auth.js";
 import { loadDemoPatients } from "./demo-patients.js";
 import { loadArthurLoop, repeatArthurSignal } from "./demo-loop.js";
@@ -120,10 +120,12 @@ async function loadTeamAndWork(db: Db, ehr: EhrAdapter, now: Date): Promise<void
     await mdtCase(now, 10, "Oral device or CPAP?", { bmi: 27.4, ahi: 18, odi: 16, awakeSpo2: 97, ferritin: 110 });
     await mdtCase(now, 11, "Suitable for home CPAP set-up?", { bmi: 36.2, ahi: 41, odi: 38, awakeSpo2: 95 });
   });
-  if (there.length) return;
-  await setPlan(db, ehr, DEV_STAFF.find((u) => u.userId === "u-ward-md")!, ORG, {
-    patientRef: "SYN-0006", episodeRef: "EP-SYN-0006", customThresholds: { spo2Red: 88, rrAmber: 24 }, basedOnVersion: 0, reviewDue: later(24 * 28),
-    contacts: { ...FALLBACK, RED_ALERT: [{ role: "VIRTUAL_WARD_MD", userId: "u-ward-md", responseSlaMinutes: 30 }, { role: "VIRTUAL_HUB_NURSE", responseSlaMinutes: 30 }] },
+  // Margaret's ward doctor is Dr K. Rao. Up to S26 her example plan was under an older test account, so that one is replaced and kept.
+  const plan = await activePlan(db, ORG, "EP-SYN-0006");
+  if (plan ? plan.plan.version !== 1 || plan.plan.setBy.name !== "Demo Virtual Ward Doctor" : there.length) return;
+  await setPlan(db, ehr, DEV_STAFF.find((u) => u.userId === "u-rao")!, ORG, {
+    patientRef: "SYN-0006", episodeRef: "EP-SYN-0006", customThresholds: { spo2Red: 88, rrAmber: 24 }, basedOnVersion: plan ? 1 : 0, reviewDue: later(24 * 28),
+    contacts: { ...FALLBACK, RED_ALERT: [{ role: "VIRTUAL_WARD_MD", userId: "u-rao", responseSlaMinutes: 30 }, { role: "VIRTUAL_HUB_NURSE", responseSlaMinutes: 30 }] },
     rationale: "Demo: COPD with a usual SpO2 of 88 to 92%.",
   }, now);
 }

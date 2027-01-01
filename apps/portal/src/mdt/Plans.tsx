@@ -98,7 +98,7 @@ export const StandardPlan = () => (
   </Card>
 );
 
-export function PlanCard({ s, name, startOpen = false, older, team, canSet, onChange }: { s: StoredPlan; name?: string | undefined; startOpen?: boolean; older: StoredPlan[]; team: Listed[]; canSet: boolean; onChange: () => void }) {
+export function PlanCard({ s, name, rule, startOpen = false, older, team, canSet, onChange }: { s: StoredPlan; rule: Pick<PlanData, "limits" | "ruleVersion">; name?: string | undefined; startOpen?: boolean; older: StoredPlan[]; team: Listed[]; canSet: boolean; onChange: () => void }) {
   const p = s.plan;
   const t = p.customThresholds;
   const who = (c: Contact) => `${TEAM_ROLES[c.role].label}${c.userId ? ` (${team.find((m) => m.userId === c.userId)?.name ?? "named person"})` : ""}, ${c.responseSlaMinutes} min`;
@@ -108,7 +108,15 @@ export function PlanCard({ s, name, startOpen = false, older, team, canSet, onCh
       status={<>{overdue && <Chip tone="bad">! Review overdue</Chip>}{t && laterThanStandard(t) && <Chip tone="warn">! Alerts later than standard</Chip>}</>}
       meta={`Review by ${ukDay(p.reviewDueUtc)}`}>
       <p className="text-soft">{p.episodeId} · version {p.version} · set by {p.setBy.name} ({p.setBy.registration}), {ukTime(p.setAtUtc)}</p>
-      <p>{t ? <>SpO2 red at <b>{t.spo2Red}%</b> or below, respiratory rate amber at <b>{t.rrAmber}</b> or above</> : <>SpO2 red at {STANDARD.spo2Red}% or below, respiratory rate amber at {STANDARD.rrAmber} or above</>}</p>
+      <p className="text-soft">Signed by one virtual ward doctor. VTX does not ask for a second signature yet.</p>
+      <div className="mt-3 overflow-x-auto"><table className="w-full max-w-3xl text-left text-sm">
+        <thead className="text-xs text-soft"><tr><th className="py-1 pr-4 font-normal">Where the numbers come from</th><th className="py-1 pr-4 font-normal">SpO2 red</th><th className="py-1 pr-4 font-normal">Breathing rate amber</th></tr></thead>
+        <tbody className="divide-y divide-line border-y border-line">
+          <tr><td className="py-2 pr-4">Pathway standard: ward rule {rule.ruleVersion}, for every ward patient</td><td className="py-2 pr-4">{STANDARD.spo2Red}% or below</td><td className="py-2 pr-4">{STANDARD.rrAmber} or above</td></tr>
+          <tr><td className="py-2 pr-4">Safety limits: how far a doctor may change them, set by the Clinical Safety Officer</td><td className="py-2 pr-4">{rule.limits.spo2RedMin} to {rule.limits.spo2RedMax}%</td><td className="py-2 pr-4">{rule.limits.rrAmberMin} to {rule.limits.rrAmberMax}</td></tr>
+          <tr className="font-semibold"><td className="py-2 pr-4">{t ? "This patient: their own numbers" : "This patient: the standard"}</td><td className="py-2 pr-4">{(t ?? STANDARD).spo2Red}% or below</td><td className="py-2 pr-4">{(t ?? STANDARD).rrAmber} or above</td></tr>
+        </tbody>
+      </table></div>
       <dl className="mt-3 grid gap-2 text-sm md:grid-cols-[16rem_1fr]">
         {TIER_IDS.map((tier) => <div key={tier} className="contents"><dt className="font-medium">{ICON[tier]} {TIERS[tier].label}</dt><dd>{p.contacts[tier].map(who).join(", then ")}</dd></div>)}
         <dt className="font-medium">Reason</dt><dd>{p.rationale}</dd>
@@ -139,7 +147,7 @@ export function Plans({ me }: { me: Me }) {
       {act.problem}
       {editing && <PlanForm key={editing === "new" ? "new" : editing.planId} from={editing === "new" ? null : editing} limits={data.limits} team={team.data} act={act} onClose={() => setEditing(null)} />}
       <Rows heading="Plans in force" count={active.length} empty="No plans yet. Alerts for patients without a plan use the default contacts and standard thresholds.">
-        {active.map((s) => <PlanCard key={s.planId} s={s} name={data.names[s.plan.patientId]} older={data.plans.filter((o) => o.status === "SUPERSEDED" && o.plan.episodeId === s.plan.episodeId)} team={team.data!} canSet={canSet} onChange={() => setEditing(s)} />)}
+        {active.map((s) => <PlanCard key={s.planId} s={s} rule={data} name={data.names[s.plan.patientId]} older={data.plans.filter((o) => o.status === "SUPERSEDED" && o.plan.episodeId === s.plan.episodeId)} team={team.data!} canSet={canSet} onChange={() => setEditing(s)} />)}
       </Rows>
     </div>
   );
