@@ -6,7 +6,7 @@
 import { ZenEngine } from "@gorules/zen-engine";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import {
-  compareVersions, evidenceProblem, getVersion, GovernanceError, HAZARDS, listVersions, liveVersion, recordVerification, requirePermission, saveDraft, submitForReview,
+  compareVersions, evidenceProblem, getVersion, GovernanceError, listVersions, liveVersion, recordVerification, requirePermission, saveDraft, submitForReview,
   type Db, type Permission, type RuleVersion, type StaffUser,
 } from "@vtx/governance";
 import { graphProblem, pathwayFor, runSafetyCases, unconnectedSteps, type SafetyReport } from "@vtx/mod-02-pathways";
@@ -52,7 +52,6 @@ export function registerPathwayRoutes(app: FastifyInstance, d: { db: Db; session
     return rows.filter((v) => user.orgIds.includes(v.ownerOrg) && !v.pathwayContent) // written pathways have their own list
       .sort((a, b) => a.ruleId.localeCompare(b.ruleId) || compareVersions(b.semanticVersion, a.semanticVersion)).map(summary);
   });
-  app.get(`${base}/hazards`, async (req) => { allow(req, "rule:read"); return HAZARDS.map(({ id, situation }) => ({ id, situation })); });
 
   app.get<{ Params: Ref }>(one, async (req) => {
     const user = allow(req, "rule:read");
@@ -99,12 +98,12 @@ export function registerPathwayRoutes(app: FastifyInstance, d: { db: Db; session
     return { ...report, status: (await getVersion(d.db, v.ruleId, v.semanticVersion)).status };
   });
 
-  app.post<{ Params: Ref; Body: { hazardLogId: string; safetyRationale: string } }>(`${one}/submit`, body({ hazardLogId: text(20), safetyRationale: text(4000) }), async (req) => {
+  app.post<{ Params: Ref; Body: { safetyRationale: string } }>(`${one}/submit`, body({ safetyRationale: text(4000) }), async (req) => {
     const user = allow(req, "rule:submit");
     const v = await open(user, req.params);
     suiteFor(v.ruleId);
     const loose = unconnectedSteps(v.jdmGraph);
     if (loose.length) throw new GovernanceError(422, "STEPS_NOT_CONNECTED", `Connect or remove these steps first, because they do not affect any patient: ${loose.join(", ")}.`);
-    return summary(await submitForReview(d.db, user, v.ruleId, v.semanticVersion, req.body.hazardLogId, req.body.safetyRationale));
+    return summary(await submitForReview(d.db, user, v.ruleId, v.semanticVersion, req.body.safetyRationale));
   });
 }

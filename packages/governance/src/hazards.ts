@@ -1,7 +1,13 @@
-/** Hazard register, from VTX-HAZ-004 v1.2. Read-only here; editing arrives with the dashboard (MOD-10 S5). */
+/** Hazard register, from VTX-HAZ-004 v1.2. These ten are fixed. The CSO adds others while reviewing: see hazard-register.ts. No Node code here, so the portal can use it. */
 export type RiskBand = "LOW" | "MODERATE" | "HIGH" | "UNACCEPTABLE";
 export interface Risk { severity: number; likelihood: number; score: number; band: RiskBand }
-export interface Hazard { id: string; situation: string; initial: Risk; residual: Risk }
+/** `controls`: what keeps the risk down. Only on hazards the CSO added here; for the first ten it is in VTX-HAZ-004. */
+export interface Hazard { id: string; situation: string; initial: Risk; residual: Risk; controls?: string }
+export interface NewHazard { situation: string; controls: string; initial: { severity: number; likelihood: number }; residual: { severity: number; likelihood: number } }
+
+/** VTX-HAZ-004 section 1. The position is the score, from 1. */
+export const SEVERITY = ["Minor", "Significant", "Considerable", "Major", "Catastrophic"];
+export const LIKELIHOOD = ["Very low", "Low", "Medium", "High", "Very high"];
 
 /** VTX-HAZ-004 section 1: 1-4 low, 5-9 moderate, 10-15 high, 16-25 unacceptable. */
 export function risk(severity: number, likelihood: number): Risk {
@@ -23,4 +29,3 @@ const rows: [id: string, situation: string, initial: [number, number], residual:
 ];
 
 export const HAZARDS: Hazard[] = rows.map(([id, situation, i, r]) => ({ id, situation, initial: risk(...i), residual: risk(...r) }));
-export const findHazard = (id: string | null) => HAZARDS.find((h) => h.id === id);

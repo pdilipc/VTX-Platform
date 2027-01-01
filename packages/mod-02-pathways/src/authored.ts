@@ -210,7 +210,7 @@ export function definitionOf(ruleId: string, p: AuthoredPathway): PathwayDefinit
   const normal = complete.find((t) => (alerts ? t.expected === "GREEN_STABLE" : t.expected !== "HOLD") && fields.every((f) => t.values[f.path] != null));
   const auto = (id: string, name: string, values: Record<string, TestValue>, expected = "Not called safe", passes = notReassuring): SafetyCase => ({ id: `AUTO-${id}`, name, hazardId: "HAZ-VTX-006", input: input(values), expected, passes });
   const cases: SafetyCase[] = [
-    ...complete.map((t, i) => ({ id: `T-${String(i + 1).padStart(2, "0")}`, name: t.name, hazardId: "HAZ-VTX-003", input: input(t.values), expected: (EXPECTED as Record<string, string>)[t.expected] ?? t.expected, passes: is(t.expected) })),
+    ...complete.map((t, i) => ({ id: `T-${String(i + 1).padStart(2, "0")}`, name: t.name, hazardId: "", input: input(t.values), expected: (EXPECTED as Record<string, string>)[t.expected] ?? t.expected, passes: is(t.expected) })),
     auto("00", "Nothing given at all", {}, "Hold for review", is("HOLD")),
     ...(normal ? fields.flatMap((f, i) => [
       auto(`${i + 1}A`, `${f.label} missing, the rest as in "${normal.name}"`, { ...normal.values, [f.path]: null }, "Not called safe, unless a rule says it can be missing", (o, out) => notReassuring(o, out) || (!alerts && canBeMissing(p, out).has(f.label))),

@@ -142,12 +142,12 @@ export function registerAuthoredRoutes(app: FastifyInstance, d: { db: Db; sessio
    * Sends the saved pathway to the CSO. Everything is checked again here and the safety tests run here, so nothing the
    * browser says is taken on trust. A returned version keeps its number. After a signed one the next minor version starts.
    */
-  app.post<{ Params: { id: string }; Body: { openedVersion: number; hazardLogId: string; safetyRationale: string; changeSummary: string } }>(`${base}/:id/submit`, { schema: { body: {
-    type: "object", required: ["openedVersion", "hazardLogId", "safetyRationale", "changeSummary"],
-    properties: { openedVersion: { type: "integer" }, hazardLogId: { type: "string", maxLength: 20 }, safetyRationale: { type: "string", maxLength: 4000 }, changeSummary: { type: "string", maxLength: 2000 } },
+  app.post<{ Params: { id: string }; Body: { openedVersion: number; safetyRationale: string; changeSummary: string } }>(`${base}/:id/submit`, { schema: { body: {
+    type: "object", required: ["openedVersion", "safetyRationale", "changeSummary"],
+    properties: { openedVersion: { type: "integer" }, safetyRationale: { type: "string", maxLength: 4000 }, changeSummary: { type: "string", maxLength: 2000 } },
   } } }, async (req) => {
     const user = allow(req, "rule:submit");
-    const { openedVersion, hazardLogId, safetyRationale, changeSummary } = req.body;
+    const { openedVersion, safetyRationale, changeSummary } = req.body;
     const p = await latest(d.db, req.params.id);
     if (!p) throw new GovernanceError(404, "PATHWAY_NOT_FOUND", "This pathway was not found.");
     if (p.version !== openedVersion) throw new GovernanceError(409, "CHANGED_SINCE_OPENED", "Someone else saved this pathway after you opened it. Open the latest version and check it before you send it.");
@@ -155,7 +155,7 @@ export function registerAuthoredRoutes(app: FastifyInstance, d: { db: Db; sessio
     const versions = await sent(d.db, p.id);
     const live = versions.find((v) => v.status === "APPROVED_ACTIVE");
     if (live && sameAs(live, p.content)) throw new GovernanceError(422, "NOTHING_CHANGED", `Nothing has changed since v${live.semanticVersion} was signed.`);
-    if (safetyRationale.trim().length < 15) throw new GovernanceError(422, "RATIONALE_REQUIRED", "Say why this pathway is safe, in at least 15 characters.");
+    if (safetyRationale.trim().length < 15) throw new GovernanceError(422, "RATIONALE_REQUIRED", "Say what could go wrong for the patient and how this pathway prevents it, in at least 15 characters.");
 
     const pathway = definitionOf(p.id, p.content);
     const { graph, content } = splitPathway(p.content);
@@ -173,7 +173,7 @@ export function registerAuthoredRoutes(app: FastifyInstance, d: { db: Db; sessio
       pathwayContent: content as unknown as Record<string, unknown>, contributors: savers.map((s) => s.r), expectedSha256: open?.jdmSha256 ?? null,
     });
     await recordVerification(d.db, p.id, semanticVersion, { testSuiteId, totalCases, passedCases, simulatorReportHash, verifiedAtUtc, jdmGraphSha256, pathwaySha256: draft.pathwaySha256 });
-    await submitForReview(d.db, user, p.id, semanticVersion, hazardLogId, safetyRationale);
+    await submitForReview(d.db, user, p.id, semanticVersion, safetyRationale);
     return one(d.db, p.id);
   });
 }

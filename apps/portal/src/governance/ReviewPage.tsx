@@ -2,11 +2,12 @@ import { lazy, Suspense, useState } from "react";
 import { startAuthentication } from "@simplewebauthn/browser";
 import type { Review, SignOffPayload } from "@vtx/governance";
 import { ApiError, post, when } from "../api";
-import { Button, Card, Chip, Loading, Note, Title, useGet, type Tone } from "../ui";
+import { Button, Card, Chip, Loading, Note, Title, useGet } from "../ui";
 import { DiffView } from "./DiffView";
+import { band, HazardLink } from "./HazardLink";
 
+const STATUS_LABEL: Record<string, string> = { DRAFT: "Draft", VERIFIED: "Tests passed", PENDING_CSO_REVIEW: "Waiting for CSO", APPROVED_ACTIVE: "Signed, in use", SUPERSEDED: "Replaced" };
 const PathwayParts = lazy(() => import("./PathwayParts"));
-const band: Record<string, Tone> = { LOW: "ok", MODERATE: "warn", HIGH: "bad", UNACCEPTABLE: "bad" };
 type Begin = { challengeId: string; payload: SignOffPayload; options: Parameters<typeof startAuthentication>[0]["optionsJSON"] };
 type Done = { approval: { gitReleaseTag: string; signedAtUtc: string }; commit: string; pushed: boolean };
 
@@ -43,6 +44,8 @@ export function ReviewPage({ ruleId, version }: { ruleId: string; version: strin
   });
   const sendBack = () => act(async () => { await post(`${path}/return`, { notes }); setReturning(false); setNotes(""); await reload(); });
 
+  /** The hazard is the CSO's own next step, so it gets a form instead of a warning. */
+  const blockers = r.blockers.filter((b) => !(b.code === "HAZARD_REQUIRED" && r.canLinkHazard));
   const waiting = r.status === "PENDING_CSO_REVIEW";
   const v = r.verification;
   const evidenceOk = v && !r.blockers.some((b) => b.code === "EVIDENCE_INCOMPLETE");
@@ -54,7 +57,7 @@ export function ReviewPage({ ruleId, version }: { ruleId: string; version: strin
       <a href="#/reviews" className="block text-sm text-plum-600 underline underline-offset-2">Back to the review queue</a>
       <Card className="flex flex-wrap items-center justify-between gap-3">
         <Title sub={r.live ? `${r.csoApproval ? `v${r.live.semanticVersion}, which it replaced,` : `Live v${r.live.semanticVersion}`} compared with ${r.csoApproval ? "" : "candidate "}v${r.semanticVersion}` : `v${r.semanticVersion}, with no live version to compare`}>{typeof r.pathwayContent?.name === "string" ? r.pathwayContent.name : r.ruleId}</Title>
-        <div className="flex flex-wrap gap-2"><Chip tone={r.status === "APPROVED_ACTIVE" ? "ok" : "warn"}>{r.status}</Chip><Chip wrap>{summary(r)}</Chip></div>
+        <div className="flex flex-wrap gap-2"><Chip tone={r.status === "APPROVED_ACTIVE" ? "ok" : "warn"}>{STATUS_LABEL[r.status] ?? r.status}</Chip><Chip wrap>{summary(r)}</Chip></div>
       </Card>
       <div className="grid grid-cols-1 items-start gap-5 min-[1200px]:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="space-y-4">
@@ -64,14 +67,14 @@ export function ReviewPage({ ruleId, version }: { ruleId: string; version: strin
           <DiffView diff={r.diff} />
           {r.pathwayContent && <Suspense fallback={null}><h2 className="font-semibold">The rest of the pathway</h2><PathwayParts now={r.pathwayContent} live={r.livePathwayContent} /></Suspense>}
         </div>
-        <Card className="space-y-4 min-[1200px]:sticky min-[1200px]:top-5">
+        <Card className="space-y-4 min-[1200px]:sticky min-[1200px]:top-5 min-[1200px]:max-h-[calc(100vh-2.5rem)] min-[1200px]:overflow-y-auto">
           <h2 className="font-semibold">Safety evidence and sign-off</h2>
           <dl className="grid grid-cols-[6rem_1fr] gap-y-2 text-sm [&>dt]:text-soft">
             <dt>Author</dt><dd>{r.authoredBy.name} ({r.authoredBy.registration})</dd>
             <dt>Change</dt><dd>{r.changeSummary}</dd>
             <dt>Safety suite</dt><dd>{v ? <Chip tone={evidenceOk ? "ok" : "bad"}>{v.passedCases}/{v.totalCases} passed</Chip> : <Chip tone="bad">No evidence</Chip>}</dd>
             <dt>Hazard</dt><dd>{r.hazard ? <>{r.hazard.id} <Chip tone={band[r.hazard.residual.band]!}>Residual {r.hazard.residual.band} ({r.hazard.residual.score})</Chip><p className="mt-1 text-xs text-soft">{r.hazard.situation}</p></> : <Chip tone="bad">Not linked</Chip>}</dd>
-            {r.safetyRationale && <><dt>Rationale</dt><dd>{r.safetyRationale}</dd></>}
+            {r.safetyRationale && <><dt className="col-span-2">What could go wrong, and how it is prevented</dt><dd className="col-span-2 -mt-1">{r.safetyRationale}</dd></>}
           </dl>
           <div><p className="text-sm font-semibold">Canonical SHA-256 {waiting && "to sign"}</p>
             <code className="mt-1 block break-all rounded-lg bg-plum-900 p-3 text-xs text-white">{r.jdmGraphSha256}</code>
@@ -81,11 +84,12 @@ export function ReviewPage({ ruleId, version }: { ruleId: string; version: strin
           {done && !done.pushed && <Note tone="warn">Released here, but the Git server did not accept the tag. Ask a platform admin to push it.</Note>}
           {r.feedback.map((f, i) => <Note key={i} tone="warn"><b>Returned by {f.returnedBy.name}</b>, {when(f.returnedAt)}<p className="mt-1">{f.notes}</p></Note>)}
 
-          {!r.csoApproval && r.blockers.length > 0 && <Note tone="bad"><b>This cannot be signed</b><ul className="mt-1 list-disc pl-5">{r.blockers.map((b) => <li key={b.code}>{b.message}</li>)}</ul></Note>}
+          {r.canLinkHazard && !returning && <HazardLink key={r.hazard?.id} path={path} linked={r.hazard} suggested={r.previousHazardId} onDone={reload} />}
+          {!r.csoApproval && blockers.length > 0 && <Note tone="bad"><b>This cannot be signed</b><ul className="mt-1 list-disc pl-5">{blockers.map((b) => <li key={b.code}>{b.message}</li>)}</ul></Note>}
           {waiting && r.blockers.length === 0 && !returning && (
-            <div><label htmlFor="attest" className="text-sm font-semibold">Clinical safety attestation (required)</label>
+            <div><label htmlFor="attest" className="text-sm font-semibold">What did you check, and why is this safe to use? (required)</label>
               <textarea id="attest" rows={4} value={attestation} onChange={(e) => setAttestation(e.target.value)} className="mt-1 w-full rounded-lg border border-line p-3 text-sm" />
-              <p className="text-xs text-soft">Your security key signs this text together with the hash, hazard and evidence.</p></div>
+              <p className="text-xs text-soft">Write a sentence or more. Your security key signs it together with the pathway, hazard and test results. The one-time code from the admin does not go here.</p></div>
           )}
           {returning && (
             <div><label htmlFor="notes" className="text-sm font-semibold">What should the author change? (required)</label>
@@ -96,7 +100,7 @@ export function ReviewPage({ ruleId, version }: { ruleId: string; version: strin
             <div className="flex flex-wrap gap-2">
               {returning
                 ? <><Button kind="danger" disabled={busy || notes.trim().length < 15} onClick={sendBack}>Return to draft</Button><Button onClick={() => setReturning(false)}>Cancel</Button></>
-                : <>{r.blockers.length === 0 && <Button kind="primary" disabled={busy || attestation.trim().length < 15} onClick={sign}>{busy ? "Waiting for your key…" : "Sign and release"}</Button>}
+                : <>{r.blockers.length === 0 && <Button kind="primary" disabled={busy || (attestation.trim().length < 15 || attestation.trim().split(/\s+/).length < 4)} onClick={sign}>{busy ? "Waiting for your key…" : "Sign and release"}</Button>}
                   <Button kind="danger" disabled={busy} onClick={() => setReturning(true)}>Return to draft</Button></>}
             </div>
           )}

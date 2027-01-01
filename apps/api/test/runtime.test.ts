@@ -62,8 +62,10 @@ async function withKey(b: Browser, key: SoftKey, url: string, begin: object) {
   if (start.status !== 200) return start;
   return b.post(`${url}/complete`, { challengeId: start.body.challengeId, assertion: key.authenticate(start.body.options.challenge) });
 }
-const sign = (b: Browser, key: SoftKey, ruleId = DEMO_RULE, version = "2.9.1") =>
-  withKey(b, key, `/governance/rules/${ruleId}/versions/${version}/sign-off`, { attestation: "Reviewed against the 18-case report." });
+const sign = async (b: Browser, key: SoftKey, ruleId = DEMO_RULE, version = "2.9.1") => {
+  await b.post(`/governance/rules/${ruleId}/versions/${version}/hazard`, { hazardLogId: "HAZ-VTX-005" });
+  return withKey(b, key, `/governance/rules/${ruleId}/versions/${version}/sign-off`, { attestation: "Reviewed against the 18-case report." });
+};
 const back = (b: Browser, key: SoftKey, version = "2.9.0", ruleId = DEMO_RULE) => withKey(b, key, `/runtime/rules/${ruleId}/rollback/${version}`, { reason: REASON });
 const evaluate = async (input: object = DEMO_PATIENTS[0]!.input, ruleId = DEMO_RULE, more: object = {}) =>
   (await as("u-hub")).post("/runtime/evaluate", { ruleId, patientRef: "SYN-1", input, ...more });
@@ -115,7 +117,7 @@ describe("running the live rule (FR-28, FR-29)", () => {
     const jdmGraph = JSON.parse(readFileSync(rules("drafts/vtx-virtual-ward-ews-v1.0.1-candidate.jdm.json"), "utf8")) as JdmGraph;
     await saveDraft(db, author, { ruleId: VW, semanticVersion: "1.0.9", changeSummary: "Test copy of the candidate", jdmGraph });
     await recordVerification(db, VW, "1.0.9", { testSuiteId: "TEST", totalCases: 18, passedCases: 18, simulatorReportHash: "sha256:test", verifiedAtUtc: "", jdmGraphSha256: graphHash(jdmGraph) });
-    await submitForReview(db, author, VW, "1.0.9", "HAZ-VTX-003", "Test submission, not a release.");
+    await submitForReview(db, author, VW, "1.0.9", "Test submission, not a release.");
     const { cso, key } = await csoWithKey();
     expect((await sign(cso, key, VW, "1.0.9")).status).toBe(200);
     const own = { patient: { hasCustomThresholds: true, customThresholds: { spo2Red: 86, rrAmber: 26 } } };

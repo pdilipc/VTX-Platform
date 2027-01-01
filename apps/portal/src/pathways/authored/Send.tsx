@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { when } from "../../api";
-import { useGet } from "../../ui";
 import type { SendForm, SentForReview, Stored } from "./store";
 
 export const statusOf = ({ review: r, version }: Stored): { label: string; state?: string } =>
@@ -21,19 +20,15 @@ export function ReviewState({ review: r }: { review: SentForReview | null | unde
 
 /** Shown once nothing is left to do and everything is saved. */
 export function Send({ first, onSend }: { first: boolean; onSend: (f: SendForm) => Promise<void> }) {
-  const hazards = useGet<{ id: string; situation: string }[]>("/pathways/hazards").data;
-  const [f, setF] = useState<SendForm>({ hazardLogId: "", safetyRationale: "", changeSummary: "" });
+  const [f, setF] = useState<SendForm>({ safetyRationale: "", changeSummary: "" });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
-  const ready = f.hazardLogId && f.safetyRationale.trim().length >= 15 && (first || f.changeSummary.trim().length >= 10);
+  const ready = f.safetyRationale.trim().length >= 15 && (first || f.changeSummary.trim().length >= 10);
   return (
     <form className="pw-send" onSubmit={(e) => { e.preventDefault(); setBusy(true); setProblem(undefined); onSend(f).catch((x: Error) => { setProblem(x.message); setBusy(false); }); }}>
       <h3>Send to the Clinical Safety Officer</h3>
       {!first && <label>What changed?<textarea rows={2} required minLength={10} maxLength={2000} value={f.changeSummary} onChange={(e) => setF({ ...f, changeSummary: e.target.value })} /></label>}
-      <label>Main hazard it must guard against<select required value={f.hazardLogId} onChange={(e) => setF({ ...f, hazardLogId: e.target.value })}>
-        <option value="" disabled>Choose a hazard</option>{hazards?.map((h) => <option key={h.id} value={h.id}>{h.id}: {h.situation}</option>)}
-      </select></label>
-      <label>Why is it safe?<textarea rows={3} required minLength={15} maxLength={4000} value={f.safetyRationale} onChange={(e) => setF({ ...f, safetyRationale: e.target.value })} /></label>
+      <label>What could go wrong for the patient, and how does this pathway prevent it?<textarea rows={4} required minLength={15} maxLength={4000} value={f.safetyRationale} onChange={(e) => setF({ ...f, safetyRationale: e.target.value })} /></label>
       <p className="pw-meta">VTX runs every safety test again, then locks the pathway until they decide. Nobody who worked on it can sign it.</p>
       {problem && <p className="pw-error" role="alert">{problem}</p>}
       <button className="pw-primary" disabled={busy || !ready}>{busy ? "Running the safety tests…" : "Send to CSO"}</button>

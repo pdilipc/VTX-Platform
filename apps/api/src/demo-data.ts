@@ -90,7 +90,7 @@ export async function loadDemoData(db: Db, draftsDir: string): Promise<void> {
   await importReleased(db, [{ ...baseline, verificationAudit: evidence }], { testedHere: true });
   await saveDraft(db, demoAuthor, { ruleId: DEMO_RULE, semanticVersion: "2.9.1", changeSummary: "Lower the venous HCO3- gate from 28 to 27 mmol/L and add the airway track", jdmGraph: candidate });
   await recordVerification(db, DEMO_RULE, "2.9.1", await runDemoSuite(candidate, 27, "Track 1", true));
-  await submitForReview(db, demoAuthor, DEMO_RULE, "2.9.1", "HAZ-VTX-005", "Closes the gap between 27 and 28 mmol/L where suspected OHS went to routine review.");
+  await submitForReview(db, demoAuthor, DEMO_RULE, "2.9.1", "Closes the gap between 27 and 28 mmol/L where suspected OHS went to routine review.");
 
   const draft = (file: string) => JSON.parse(readFileSync(join(draftsDir, file), "utf8")) as JdmGraph;
   const why = "Fixes S1: stages now pass patient data on. Not simulated or reviewed.";

@@ -38,7 +38,7 @@ Node 22 or later.
 Run `pnpm build`, then the API and the portal in two terminals, and open http://localhost:5173 (use `localhost`, not 127.0.0.1: security keys are tied to the name).
 1. Sign in as Demo Platform Admin, open Enrolment codes, issue a code for Dr R. Patel, copy it and sign out.
 2. Sign in as Dr R. Patel, open Security keys and enrol with the code (fingerprint, face, PIN or USB key).
-3. Open CSO review queue, choose DEMO-SLEEP-OHS-GATE v2.9.1, read the comparison, write an attestation and sign.
+3. Open CSO review queue, choose DEMO-SLEEP-OHS-GATE v2.9.1, read the comparison, link a hazard, say what you checked and sign.
 
 The signed release is committed and tagged in `.vtx-dev/release-repo`, not in this repository. Delete `.vtx-dev/` to start again.
 The API needs `git` and `ssh-keygen` on the path (Git for Windows and macOS include both).

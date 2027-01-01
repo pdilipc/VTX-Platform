@@ -3,6 +3,7 @@ export * from "./rbac.js";
 export * from "./db.js";
 export * from "./audit.js";
 export * from "./hazards.js";
+export * from "./hazard-register.js";
 export * from "./rules-store.js";
 export * from "./webauthn.js";
 export * from "./release-publisher.js";

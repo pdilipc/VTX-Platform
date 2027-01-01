@@ -7,7 +7,7 @@ export interface SentForReview {
   feedback: { notes: string; returnedBy: { name: string }; returnedAt: string } | null;
 }
 export interface Stored { id: string; version: number; content: AuthoredPathway; savedBy: { name: string } | null; savedAt: string; review?: SentForReview | null }
-export interface SendForm { hazardLogId: string; safetyRationale: string; changeSummary: string }
+export interface SendForm { safetyRationale: string; changeSummary: string }
 export interface Store {
   list(): Promise<Stored[]>;
   get(id: string): Promise<Stored>;

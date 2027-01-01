@@ -42,7 +42,7 @@ describe("roles", () => {
     const cso = await as("u-patel");
     expect((await cso.get("/api/v1/pathways")).status).toBe(200);
     const v = (await cso.get(`${VW}/1.0.1`)).body;
-    for (const [path, body] of [["save", { jdmGraph: v.jdmGraph, changeSummary: SUMMARY, openedSha256: v.jdmGraphSha256 }], ["verify", {}], ["submit", { hazardLogId: "HAZ-VTX-003", safetyRationale: "A long enough rationale." }]] as const)
+    for (const [path, body] of [["save", { jdmGraph: v.jdmGraph, changeSummary: SUMMARY, openedSha256: v.jdmGraphSha256 }], ["verify", {}], ["submit", { safetyRationale: "A long enough rationale." }]] as const)
       expect((await cso.post(`${VW}/1.0.1/${path}`, body)).status).toBe(403);
     const nurse = await as("u-hub");
     expect((await nurse.get("/api/v1/pathways")).body).toEqual([]);
@@ -56,7 +56,7 @@ describe("draft to submission (US-04, US-06, US-07, US-08)", () => {
     const author = await as("u-banerjee");
     const opened = (await author.get(`${VW}/1.0.1`)).body;
     const save = (jdmGraph: JdmGraph, openedSha256: string, changeSummary = SUMMARY) => author.post(`${VW}/1.0.1/save`, { jdmGraph, openedSha256, changeSummary });
-    const submit = () => author.post(`${VW}/1.0.1/submit`, { hazardLogId: "HAZ-VTX-003", safetyRationale: "Low rates now alert; full suite passes." });
+    const submit = () => author.post(`${VW}/1.0.1/submit`, { safetyRationale: "Low rates now alert; full suite passes." });
 
     // The candidate has a known gap, so it cannot be submitted.
     const failed = (await author.post(`${VW}/1.0.1/verify`)).body;
@@ -73,12 +73,12 @@ describe("draft to submission (US-04, US-06, US-07, US-08)", () => {
     // Results sent by a browser are ignored.
     const passed = (await author.post(`${VW}/1.0.1/verify`, { totalCases: 99, passedCases: 99 })).body;
     expect(passed).toMatchObject({ totalCases: 20, passedCases: 20, status: "VERIFIED", jdmGraphSha256: saved.jdmGraphSha256 });
-    expect((await author.post(`${VW}/1.0.1/submit`, { hazardLogId: "HAZ-VTX-999", safetyRationale: "Low rates now alert; full suite passes." })).body.error).toBe("HAZARD_REQUIRED");
+    expect((await author.post(`${VW}/1.0.1/submit`, { safetyRationale: "Too short" })).body.error).toBe("RATIONALE_REQUIRED");
     expect((await submit()).body.status).toBe("PENDING_CSO_REVIEW");
 
     expect((await author.post(`${VW}/1.0.1/verify`)).status).toBe(409);
     const review = (await (await as("u-patel")).get("/api/v1/governance/rules/VTX-VIRTUAL-WARD-EWS/versions/1.0.1/review")).body;
-    expect(review.blockers).toEqual([]);
+    expect(review.blockers.map((b: any) => b.code)).toEqual(["HAZARD_REQUIRED"]);
     expect(review.guardrail.changed).toBe(false); // limits carried over from the opened version
 
     // Saving from a locked version starts the next one.
@@ -118,7 +118,7 @@ describe("unconnected steps", () => {
     const jdmGraph = structuredClone(v.jdmGraph);
     jdmGraph.nodes.push({ ...jdmGraph.nodes.find((n: any) => n.type === "decisionTableNode"), id: "loose", name: "Loose step" });
     expect((await author.post(`${url}/save`, { jdmGraph, changeSummary: "Add a step and leave it unconnected", openedSha256: v.jdmGraphSha256 })).status).toBe(200);
-    const r = await author.post(`${url}/submit`, { hazardLogId: "HAZ-VTX-003", safetyRationale: "A long enough rationale." });
+    const r = await author.post(`${url}/submit`, { safetyRationale: "A long enough rationale." });
     expect(r).toMatchObject({ status: 422, body: { error: "STEPS_NOT_CONNECTED" } });
     expect(r.body.message).toContain("Loose step");
   });
@@ -173,9 +173,9 @@ describe("pathways a clinician writes", () => {
     expect((await cso.post(`${one}/save`, { content, openedVersion: 2 })).status).toBe(403);
     expect((await (await as("u-hub")).get(url)).status).toBe(404);
     // Unfinished, so it cannot be sent to the CSO. The route for Verada's own rules does not know it.
-    expect((await author.post(`${one}/submit`, { openedVersion: 2, hazardLogId: "HAZ-VTX-003", safetyRationale: "A long enough rationale.", changeSummary: "" })).body.error).toBe("PATHWAY_NOT_FINISHED");
+    expect((await author.post(`${one}/submit`, { openedVersion: 2, safetyRationale: "A long enough rationale.", changeSummary: "" })).body.error).toBe("PATHWAY_NOT_FINISHED");
     expect((await author.get(one)).body.review).toBeNull();
-    expect((await author.post(`/api/v1/pathways/${first.body.id}/versions/1.0.0/submit`, { hazardLogId: "HAZ-VTX-003", safetyRationale: "A long enough rationale." })).status).toBe(404);
+    expect((await author.post(`/api/v1/pathways/${first.body.id}/versions/1.0.0/submit`, { safetyRationale: "A long enough rationale." })).status).toBe(404);
   });
   it("load the examples once, and leave one that was edited alone", async () => {
     await loadExamplePathways(db);

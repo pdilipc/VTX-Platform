@@ -13,6 +13,8 @@ export function SafetyTests({ engine, pathway, graph, onOpen }: { engine?: RuleE
   if (!report) return <p className="pw-pad">Running the safety tests…</p>;
 
   const failed = report.totalCases - report.passedCases;
+  /** A clinician's own tests are not tied to the register: the CSO links a hazard to the whole pathway. */
+  const hazards = report.rows.every((r) => r.hazardId);
   const rows = [...report.rows].sort((a, b) => Number(a.passed) - Number(b.passed));
   return (
     <>
@@ -28,14 +30,14 @@ export function SafetyTests({ engine, pathway, graph, onOpen }: { engine?: RuleE
         {pathway.key === "sleep" && " The PIFU and check-in cases are not included yet, because those rule tables have not been built."}</p>
       <div className="pw-scroll">
         <table>
-          <thead><tr><th>Test</th><th>Expected</th><th>What happened</th><th>Hazard</th><th>Result</th></tr></thead>
+          <thead><tr><th>Test</th><th>Expected</th><th>What happened</th>{hazards && <th>Hazard</th>}<th>Result</th></tr></thead>
           <tbody>
             {rows.map((r) => (
               <tr key={r.id} data-passed={r.passed}>
                 <td><button className="pw-link" onClick={() => onOpen(pathway.cases.find((c) => c.id === r.id)!.input)}>{r.name}</button><small>{r.id}</small></td>
                 <td>{r.expected}</td>
                 <td>{r.actual}{r.decidedBy === "RUNTIME_GATE" && <small>Held by the runtime safety check</small>}</td>
-                <td className="pw-nowrap">{r.hazardId}</td>
+                {hazards && <td className="pw-nowrap">{r.hazardId}</td>}
                 <td className="pw-nowrap"><b className="pw-pass">{r.passed ? "✓ Pass" : "✕ Fail"}</b></td>
               </tr>
             ))}

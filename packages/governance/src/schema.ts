@@ -49,9 +49,13 @@ BEGIN
       RAISE EXCEPTION 'rule version % v% is % and cannot be edited', OLD.rule_id, OLD.semantic_version, OLD.status;
     END IF;
     IF OLD.status NOT IN ('DRAFT','VERIFIED') AND
-       (NEW.guardrail_envelope, NEW.verification, NEW.hazard_log_id, NEW.safety_rationale)
-         IS DISTINCT FROM (OLD.guardrail_envelope, OLD.verification, OLD.hazard_log_id, OLD.safety_rationale) THEN
+       (NEW.guardrail_envelope, NEW.verification, NEW.safety_rationale)
+         IS DISTINCT FROM (OLD.guardrail_envelope, OLD.verification, OLD.safety_rationale) THEN
       RAISE EXCEPTION 'rule version % v% is % and its evidence cannot be edited', OLD.rule_id, OLD.semantic_version, OLD.status;
+    END IF;
+    -- The CSO links the hazard during the review. Once the version is signed it is fixed.
+    IF OLD.status IN ('APPROVED_ACTIVE','SUPERSEDED') AND NEW.hazard_log_id IS DISTINCT FROM OLD.hazard_log_id THEN
+      RAISE EXCEPTION 'rule version % v% is % and its hazard cannot change', OLD.rule_id, OLD.semantic_version, OLD.status;
     END IF;
     IF OLD.cso_approval IS NOT NULL AND NEW.cso_approval IS DISTINCT FROM OLD.cso_approval THEN
       RAISE EXCEPTION 'a CSO approval cannot be changed';
@@ -99,11 +103,18 @@ CREATE TABLE IF NOT EXISTS review_feedback (
   returned_at      text NOT NULL,
   jdm_sha256       text NOT NULL
 );
+CREATE TABLE IF NOT EXISTS added_hazards (
+  hazard_id text PRIMARY KEY,
+  hazard    jsonb NOT NULL,
+  added_by  jsonb NOT NULL,
+  added_at  text NOT NULL
+);
 CREATE OR REPLACE FUNCTION append_only() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN RAISE EXCEPTION '% is append-only', TG_TABLE_NAME; END $$;
 CREATE OR REPLACE TRIGGER append_only BEFORE UPDATE OR DELETE OR TRUNCATE ON audit_log FOR EACH STATEMENT EXECUTE FUNCTION append_only();
 CREATE OR REPLACE TRIGGER append_only BEFORE UPDATE OR DELETE OR TRUNCATE ON sign_off_evidence FOR EACH STATEMENT EXECUTE FUNCTION append_only();
 CREATE OR REPLACE TRIGGER append_only BEFORE UPDATE OR DELETE OR TRUNCATE ON review_feedback FOR EACH STATEMENT EXECUTE FUNCTION append_only();
+CREATE OR REPLACE TRIGGER append_only BEFORE UPDATE OR DELETE OR TRUNCATE ON added_hazards FOR EACH STATEMENT EXECUTE FUNCTION append_only();
 
 CREATE TABLE IF NOT EXISTS webauthn_credentials (
   credential_id text PRIMARY KEY,

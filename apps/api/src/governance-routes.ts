@@ -1,8 +1,8 @@
 /** Governance API: review queue, visual diff, CSO sign-off, security keys, audit. */
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import {
-  finishEnrolment, credentialsOf, GovernanceError, issueEnrolmentCode, listAudit, requirePermission, startEnrolment, verifyAuditChain,
-  type Db, type RelyingParty, type SignOffService, type StaffUser,
+  finishEnrolment, credentialsOf, GovernanceError, issueEnrolmentCode, listAudit, listHazards, requirePermission, startEnrolment, verifyAuditChain,
+  type Db, type NewHazard, type RelyingParty, type SignOffService, type StaffUser,
 } from "@vtx/governance";
 import type { Session } from "./auth.js";
 
@@ -31,6 +31,13 @@ export function registerGovernanceRoutes(app: FastifyInstance, d: {
     await d.signOff.returnToDraft(d.sessionOf(req).user, req.params.ruleId, req.params.version, req.body.notes);
     return { status: "DRAFT" };
   });
+
+  app.get(`${base}/hazards`, async (req) => { requirePermission(d.sessionOf(req).user, "rule:read"); return listHazards(d.db); });
+  const score = { type: "object", required: ["severity", "likelihood"], properties: { severity: { type: "integer" }, likelihood: { type: "integer" } } };
+  app.post<{ Params: Ref; Body: { hazardLogId: string } | { hazard: NewHazard } }>(`${one}/hazard`, { schema: { body: { type: "object", oneOf: [
+    { required: ["hazardLogId"], properties: { hazardLogId: text(20) } },
+    { required: ["hazard"], properties: { hazard: { type: "object", required: ["situation", "controls", "initial", "residual"], properties: { situation: text(1000), controls: text(1000), initial: score, residual: score } } } },
+  ] } } }, async (req) => d.signOff.linkHazard(d.sessionOf(req).user, req.params.ruleId, req.params.version, req.body));
 
   app.get("/api/v1/security-keys", async (req) => {
     const { user } = d.sessionOf(req);

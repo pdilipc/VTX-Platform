@@ -9,6 +9,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./hazards": {
+      "types": "./dist/hazards.d.ts",
+      "default": "./dist/hazards.js"
     }
   },
   "scripts": {

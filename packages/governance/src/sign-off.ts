@@ -16,7 +16,8 @@ import {
 import { appendAudit, recordAudit } from "./audit.js";
 import type { Db } from "./db.js";
 import { GovernanceError } from "./errors.js";
-import { findHazard, type Hazard } from "./hazards.js";
+import { addHazard, findHazard } from "./hazard-register.js";
+import type { Hazard, NewHazard } from "./hazards.js";
 import { assertNotContributor, requirePermission, type StaffUser } from "./rbac.js";
 import { releaseTag, type PublishedRelease, type ReleasePublisher } from "./release-publisher.js";
 import { compareVersions, evidenceProblem, getVersion, liveVersion, listVersions, matchesItsHashes, toEnvelope, type RuleVersion, type Verification } from "./rules-store.js";
@@ -35,6 +36,8 @@ export interface SignOffPayload {
   csoGuardrailEnvelope: CsoGuardrailEnvelope | null;
   simulatorReportHash: string;
   hazardLogId: string;
+  /** The hazard as the CSO saw it. Not there on older sign-offs. */
+  hazard?: Hazard;
   comparedWith: { semanticVersion: string; jdmGraphSha256: string } | null;
   attestation: string;
   signer: { name: string; registration: string };
@@ -67,6 +70,8 @@ export interface Review {
   live: { semanticVersion: string; jdmGraphSha256: string } | null;
   authoredBy: RuleVersion["authoredBy"]; authoredAtUtc: string; changeSummary: string; contributors: string[];
   verification: Verification | null; hazard: Hazard | null; safetyRationale: string | null;
+  /** Whether this person may link one now, and the one the version before this had. */
+  canLinkHazard: boolean; previousHazardId: string | null;
   guardrail: { before: CsoGuardrailEnvelope | null; after: CsoGuardrailEnvelope | null; changed: boolean };
   diff: GraphDiff;
   /** Written pathways only: everything besides the rules, now and in the live version. */
@@ -82,8 +87,17 @@ function assertOrg(u: StaffUser, v: RuleVersion): void {
   if (!u.orgIds.includes(v.ownerOrg)) throw new GovernanceError(404, "RULE_NOT_FOUND", `${v.ruleId} v${v.semanticVersion} was not found.`);
 }
 
+/** Only someone who could sign this version decides its hazard, and only while it is being reviewed. */
+function linkingProblem(u: StaffUser, v: RuleVersion): GovernanceError | null {
+  try {
+    requirePermission(u, "rule:sign");
+    assertNotContributor(u, v.contributors);
+    return v.status === "PENDING_CSO_REVIEW" ? null : new GovernanceError(409, "NOT_AWAITING_REVIEW", `This version is ${v.status}, not awaiting CSO review.`);
+  } catch (e) { return e as GovernanceError; }
+}
+
 /** Every condition for sign-off apart from the attestation and the key. Order: who, then state, then evidence. */
-function signingChecks(u: StaffUser, v: RuleVersion, live: RuleVersion | null): GovernanceError[] {
+function signingChecks(u: StaffUser, v: RuleVersion, live: RuleVersion | null, h: Hazard | null): GovernanceError[] {
   const out: GovernanceError[] = [];
   const attempt = (fn: () => void) => { try { fn(); } catch (e) { out.push(e as GovernanceError); } };
   attempt(() => requirePermission(u, "rule:sign"));
@@ -92,8 +106,7 @@ function signingChecks(u: StaffUser, v: RuleVersion, live: RuleVersion | null): 
   attempt(() => { if (!matchesItsHashes(v)) throw new GovernanceError(500, "GRAPH_HASH_MISMATCH", "What is stored does not match its hash."); });
   attempt(() => { const p = evidenceProblem(v); if (p) throw new GovernanceError(422, "EVIDENCE_INCOMPLETE", p); });
   attempt(() => {
-    const h = findHazard(v.hazardLogId);
-    if (!h) throw new GovernanceError(422, "HAZARD_REQUIRED", "No hazard from the register is linked.");
+    if (!h) throw new GovernanceError(422, "HAZARD_REQUIRED", "Link a hazard first.");
     if (h.residual.band === "UNACCEPTABLE") throw new GovernanceError(422, "RISK_UNACCEPTABLE", `${h.id} has an unacceptable residual risk.`);
   });
   attempt(() => {
@@ -129,17 +142,34 @@ export class SignOffService {
     const feedback = await this.db.query<Review["feedback"][number]>(
       `SELECT notes, returned_by AS "returnedBy", returned_at AS "returnedAt" FROM review_feedback WHERE rule_id = $1 AND semantic_version = $2 ORDER BY returned_at DESC`, [ruleId, version]);
     const before = live?.guardrailEnvelope ?? null;
+    const hazard = await findHazard(this.db, v.hazardLogId);
     return {
       ruleId, semanticVersion: version, status: v.status, jdmGraphSha256: v.jdmSha256,
       live: live && { semanticVersion: live.semanticVersion, jdmGraphSha256: live.jdmSha256 },
       authoredBy: v.authoredBy, authoredAtUtc: v.authoredAtUtc, changeSummary: v.changeSummary, contributors: v.contributors,
-      verification: v.verification, hazard: findHazard(v.hazardLogId) ?? null, safetyRationale: v.safetyRationale,
+      verification: v.verification, hazard, safetyRationale: v.safetyRationale,
+      canLinkHazard: linkingProblem(u, v) === null, previousHazardId: live?.hazardLogId ?? null,
       guardrail: { before, after: v.guardrailEnvelope, changed: live !== null && canonicalJson(before) !== canonicalJson(v.guardrailEnvelope) },
       diff: diffGraphs(live?.jdmGraph ?? null, v.jdmGraph), feedback,
       pathwayContent: v.pathwayContent, livePathwayContent: live?.pathwayContent ?? null, pathwaySha256: v.pathwaySha256,
-      blockers: signingChecks(u, v, live).map((e) => ({ code: e.code, message: e.message })),
+      blockers: signingChecks(u, v, live, hazard).map((e) => ({ code: e.code, message: e.message })),
       csoApproval: v.csoApproval,
     };
+  }
+
+  /** The CSO judges which hazard this answers: one from the register, or a new one. The author only says what could go wrong. */
+  async linkHazard(u: StaffUser, ruleId: string, version: string, choice: { hazardLogId: string } | { hazard: NewHazard }): Promise<Hazard> {
+    return this.auditRefusals(u, ruleId, version, () => this.db.tx(async (q) => {
+      const v = await getVersion(q, ruleId, version, true);
+      assertOrg(u, v);
+      const problem = linkingProblem(u, v);
+      if (problem) throw problem;
+      const hazard = "hazard" in choice ? await addHazard(q, u, v.ownerOrg, choice.hazard) : await findHazard(q, choice.hazardLogId);
+      if (!hazard) throw new GovernanceError(422, "UNKNOWN_HAZARD", "That hazard is not in the register.");
+      await q.query("UPDATE rule_versions SET hazard_log_id = $3 WHERE rule_id = $1 AND semantic_version = $2", [ruleId, version, hazard.id]);
+      await appendAudit(q, { type: "HAZARD_LINKED", orgId: v.ownerOrg, actor: u, subject: { ruleId, semanticVersion: version }, detail: { hazardLogId: hazard.id, before: v.hazardLogId } });
+      return hazard;
+    }));
   }
 
   /** Step 1: checks everything, then returns a challenge bound to the exact payload. */
@@ -148,14 +178,16 @@ export class SignOffService {
       const v = await getVersion(this.db, ruleId, version);
       assertOrg(u, v);
       const live = await liveVersion(this.db, ruleId);
-      const [problem] = signingChecks(u, v, live);
+      const hazard = await findHazard(this.db, v.hazardLogId);
+      const [problem] = signingChecks(u, v, live, hazard);
       if (problem) throw problem;
-      if (attestation.trim().length < MIN_ATTESTATION) throw new GovernanceError(422, "ATTESTATION_REQUIRED", `Write a clinical safety attestation of at least ${MIN_ATTESTATION} characters.`);
+      // A code or password pasted into the wrong box is long enough, so count words too.
+      if (attestation.trim().length < MIN_ATTESTATION || attestation.trim().split(/\s+/).length < 4) throw new GovernanceError(422, "ATTESTATION_REQUIRED", "Write a sentence saying what you checked and why this is safe to use.");
       const keys = await credentialsOf(this.db, u.userId);
       if (!keys.length) throw new GovernanceError(409, "NO_SECURITY_KEY", "Enrol a security key before signing.");
       const payload: SignOffPayload = {
         purpose: "VTX_CSO_RELEASE_SIGN_OFF", ruleId, semanticVersion: version, jdmGraphSha256: v.jdmSha256, pathwaySha256: v.pathwaySha256, csoGuardrailEnvelope: v.guardrailEnvelope,
-        simulatorReportHash: v.verification!.simulatorReportHash, hazardLogId: v.hazardLogId!,
+        simulatorReportHash: v.verification!.simulatorReportHash, hazardLogId: v.hazardLogId!, hazard: hazard!,
         comparedWith: live && { semanticVersion: live.semanticVersion, jdmGraphSha256: live.jdmSha256 },
         attestation: attestation.trim(), signer: { name: u.name, registration: u.registration }, requestedAtUtc: new Date().toISOString(), nonce: randomUUID(),
       };
@@ -184,7 +216,7 @@ export class SignOffService {
           const v = await getVersion(q, ruleId, version, true);
           assertOrg(u, v);
           const live = await liveVersion(q, ruleId, true);
-          const [problem] = signingChecks(u, v, live);
+          const [problem] = signingChecks(u, v, live, await findHazard(q, v.hazardLogId));
           if (problem) throw problem;
           const comparedWith = live && { semanticVersion: live.semanticVersion, jdmGraphSha256: live.jdmSha256 };
           if (v.jdmSha256 !== payload.jdmGraphSha256 || v.pathwaySha256 !== (payload.pathwaySha256 ?? null) || canonicalJson(v.guardrailEnvelope) !== canonicalJson(payload.csoGuardrailEnvelope)

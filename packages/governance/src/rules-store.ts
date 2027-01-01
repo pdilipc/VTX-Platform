@@ -3,7 +3,6 @@ import { assertEnvelopeIntegrity, canonicalSha256, graphHash, type CsoGuardrailE
 import { appendAudit } from "./audit.js";
 import type { Db, Queryable } from "./db.js";
 import { GovernanceError } from "./errors.js";
-import { findHazard } from "./hazards.js";
 import { normaliseRegistration, requirePermission, type StaffUser } from "./rbac.js";
 
 /** HAZ-VTX-001 control: the synthetic safety suite has 18 mandatory cases. */
@@ -217,20 +216,19 @@ export function evidenceProblem(v: RuleVersion): string | null {
 }
 
 /** Pre-CSO gate (FR-19, FR-20, FR-21, US-08). */
-export async function submitForReview(db: Db, author: StaffUser, ruleId: string, semanticVersion: string, hazardLogId: string, safetyRationale: string): Promise<RuleVersion> {
+export async function submitForReview(db: Db, author: StaffUser, ruleId: string, semanticVersion: string, safetyRationale: string): Promise<RuleVersion> {
   requirePermission(author, "rule:submit");
   return db.tx(async (q) => {
     const v = await getVersion(q, ruleId, semanticVersion, true);
     if (v.status !== "DRAFT" && v.status !== "VERIFIED") throw new GovernanceError(409, "VERSION_LOCKED", `This version is already ${v.status}.`);
     const problem = evidenceProblem(v) ?? (v.status === "VERIFIED" ? null : "This draft was returned. Run the safety suite again before resubmitting.");
     if (problem) throw new GovernanceError(422, "EVIDENCE_INCOMPLETE", problem);
-    if (!findHazard(hazardLogId)) throw new GovernanceError(422, "HAZARD_REQUIRED", "Link a hazard from the VTX hazard register.");
-    if (safetyRationale.trim().length < 15) throw new GovernanceError(422, "RATIONALE_REQUIRED", "Give a clinical safety rationale of at least 15 characters.");
+    if (safetyRationale.trim().length < 15) throw new GovernanceError(422, "RATIONALE_REQUIRED", "Say what could go wrong for the patient and how this prevents it, in at least 15 characters.");
     const contributors = v.contributors.map(normaliseRegistration).includes(normaliseRegistration(author.registration)) ? v.contributors : [...v.contributors, author.registration];
-    await q.query(`UPDATE rule_versions SET status = 'PENDING_CSO_REVIEW', hazard_log_id = $3, safety_rationale = $4, submitted_at = $5, contributors = $6::text::jsonb
-      WHERE rule_id = $1 AND semantic_version = $2`, [ruleId, semanticVersion, hazardLogId, safetyRationale.trim(), new Date().toISOString(), json(contributors)]);
+    await q.query(`UPDATE rule_versions SET status = 'PENDING_CSO_REVIEW', hazard_log_id = NULL, safety_rationale = $3, submitted_at = $4, contributors = $5::text::jsonb
+      WHERE rule_id = $1 AND semantic_version = $2`, [ruleId, semanticVersion, safetyRationale.trim(), new Date().toISOString(), json(contributors)]);
     await appendAudit(q, {
-      type: "SUBMITTED_FOR_CSO_REVIEW", orgId: RULE_OWNER_ORG, actor: author, subject: { ruleId, semanticVersion }, detail: { hazardLogId, jdmGraphSha256: v.jdmSha256 },
+      type: "SUBMITTED_FOR_CSO_REVIEW", orgId: RULE_OWNER_ORG, actor: author, subject: { ruleId, semanticVersion }, detail: { jdmGraphSha256: v.jdmSha256 },
     });
     return getVersion(q, ruleId, semanticVersion);
   });

@@ -27,11 +27,9 @@ function Loaded({ me, engine, v, reload }: { me: Me; engine?: RuleEngine | undef
   const open = v.status === "DRAFT" || v.status === "VERIFIED";
   const url = `/pathways/${encodeURIComponent(v.ruleId)}/versions/${encodeURIComponent(v.semanticVersion)}`;
   const [summary, setSummary] = useState("");
-  const [hazard, setHazard] = useState("");
   const [rationale, setRationale] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
-  const hazards = useGet<{ id: string; situation: string }[]>("/pathways/hazards").data;
 
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true); setProblem(undefined);
@@ -44,7 +42,7 @@ function Loaded({ me, engine, v, reload }: { me: Me; engine?: RuleEngine | undef
     if (s.semanticVersion === v.semanticVersion) await reload(); else location.hash = versionLink(s.ruleId, s.semanticVersion);
   });
   const verify = () => act(async () => { await post<SafetyReport>(`${url}/verify`); await reload(); });
-  const submit = () => act(async () => { await post(`${url}/submit`, { hazardLogId: hazard, safetyRationale: rationale }); await reload(); });
+  const submit = () => act(async () => { await post(`${url}/submit`, { safetyRationale: rationale }); await reload(); });
 
   const governance: Governance = {
     next: (edited) => !author ? null
@@ -62,12 +60,9 @@ function Loaded({ me, engine, v, reload }: { me: Me; engine?: RuleEngine | undef
       );
       else if (author && v.status === "VERIFIED") step = (
         <form onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-          <label>Hazard this addresses<select value={hazard} onChange={(e) => setHazard(e.target.value)} required>
-            <option value="" disabled>Choose a hazard</option>{hazards?.map((h) => <option key={h.id} value={h.id}>{h.id}: {h.situation}</option>)}
-          </select></label>
-          <label>Why is this change safe?<textarea rows={4} value={rationale} onChange={(e) => setRationale(e.target.value)} minLength={15} maxLength={4000} required /></label>
+          <label>What could go wrong for the patient, and how does this change prevent it?<textarea rows={4} value={rationale} onChange={(e) => setRationale(e.target.value)} minLength={15} maxLength={4000} required /></label>
           <p className="pw-info">Submitting locks v{v.semanticVersion} until the CSO decides.</p>
-          <button className="pw-primary" disabled={busy || loose.length > 0 || !hazard || rationale.trim().length < 15}>Lock and submit to CSO</button>
+          <button className="pw-primary" disabled={busy || loose.length > 0 || rationale.trim().length < 15}>Lock and submit to CSO</button>
         </form>
       );
       else if (author && v.status === "DRAFT") step = <p className="pw-info">{v.evidenceProblem && v.verification ? "Fix the rule, save it and run the safety tests again. The failures are listed under Safety tests." : "Next, run the safety tests."}</p>;
@@ -90,7 +85,6 @@ function Loaded({ me, engine, v, reload }: { me: Me; engine?: RuleEngine | undef
             <Check done={!edited}>All changes saved</Check>
             <Check done={!loose.length}>{loose.length ? `Connect or remove: ${loose.join(", ")}` : "Every step connected"}</Check>
             <Check done={tested}>{!edited && v.verification ? `${v.verification.passedCases} of ${v.verification.totalCases} safety tests passed on the server` : "Every safety test passed on the server"}</Check>
-            <Check done={!edited && !!v.hazardLogId}>Linked to a hazard{v.hazardLogId && !edited ? `: ${v.hazardLogId}` : ""}</Check>
           </ul>
           {step}
           {problem && <p className="pw-error" role="alert">{problem}</p>}

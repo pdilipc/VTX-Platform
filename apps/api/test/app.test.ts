@@ -55,6 +55,7 @@ beforeEach(async () => {
   git("reset", "--hard", git("rev-list", "--max-parents=0", "HEAD"));
   app = await buildApp({ releasedRulesDir: rules("released"), db, publisher: new GitReleasePublisher({ dir: repo }), rp, devSignIn: true });
   await loadDemoData(db, rules("drafts"));
+  await (await as("u-patel")).post(`${demoUrl}/hazard`, { hazardLogId: "HAZ-VTX-005" });
 });
 afterAll(async () => { await app.close(); await db.close(); });
 
@@ -165,7 +166,7 @@ describe("CSO sign-off (US-10)", () => {
     await saveDraft(db, dual, input);
     await saveDraft(db, other, input);
     await recordVerification(db, id, "1.0.0", { testSuiteId: "T", totalCases: 18, passedCases: 18, simulatorReportHash: "sha256:x", verifiedAtUtc: "", jdmGraphSha256: graphHash(g) });
-    await submitForReview(db, other, id, "1.0.0", "HAZ-VTX-001", "Rationale for the shared draft.");
+    await submitForReview(db, other, id, "1.0.0", "Rationale for the shared draft.");
     const browser = await as("u-dual");
     await enrol(browser, "u-dual");
     const r = await browser.post(`/api/v1/governance/rules/${id}/versions/1.0.0/sign-off/begin`, { attestation: ATTEST });
@@ -183,6 +184,7 @@ describe("CSO sign-off (US-10)", () => {
   it("needs an attestation and an enrolled key", async () => {
     const cso = await as("u-patel");
     expect((await cso.post(`${demoUrl}/sign-off/begin`, { attestation: "ok" })).body.error).toBe("ATTESTATION_REQUIRED");
+    expect((await cso.post(`${demoUrl}/sign-off/begin`, { attestation: "5xX2j-5AB0GdMOIXCH-Y5A" })).body.error).toBe("ATTESTATION_REQUIRED"); // a code pasted into the wrong box
     expect((await cso.post(`${demoUrl}/sign-off/begin`, { attestation: ATTEST })).body.error).toBe("NO_SECURITY_KEY");
   });
 
@@ -222,6 +224,15 @@ describe("CSO sign-off (US-10)", () => {
     expect(r).toMatchObject({ status: 409, body: { error: "NOT_AWAITING_REVIEW" } });
   });
 
+  it("stops if the hazard was changed after signing began", async () => {
+    const cso = await as("u-patel");
+    const key = await enrol(cso, "u-patel");
+    const start = await cso.post(`${demoUrl}/sign-off/begin`, { attestation: ATTEST });
+    await cso.post(`${demoUrl}/hazard`, { hazardLogId: "HAZ-VTX-002" });
+    const r = await cso.post(`${demoUrl}/sign-off/complete`, { challengeId: start.body.challengeId, assertion: key.authenticate(start.body.options.challenge) });
+    expect(r).toMatchObject({ status: 409, body: { error: "CHANGED_SINCE_REVIEW" } });
+  });
+
   it("two sign-offs at once release only once", async () => {
     const cso = await as("u-patel");
     const key = await enrol(cso, "u-patel");
@@ -250,7 +261,7 @@ describe("CSO sign-off (US-10)", () => {
 describe("a pathway a clinician wrote", () => {
   const ID = "EXAMPLE-HEART-FAILURE", one = `/api/v1/authored-pathways/${ID}`;
   const reviewUrl = (v: string) => `/api/v1/governance/rules/${ID}/versions/${v}`;
-  const form = { hazardLogId: "HAZ-VTX-003", safetyRationale: "Every limit was checked against the clinic's protocol.", changeSummary: "Clearer purpose for the ward team." };
+  const form = { safetyRationale: "Every limit was checked against the clinic's protocol.", changeSummary: "Clearer purpose for the ward team." };
 
   it("is sent, returned, corrected, signed as a whole, run, and changed again", async () => {
     await loadExamplePathways(db);
@@ -280,7 +291,7 @@ describe("a pathway a clinician wrote", () => {
     expect((await author.post(`${one}/save`, { content: better, openedVersion: 4 })).body.error).toBe("WITH_THE_CSO");
     expect((await author.post(`${one}/submit`, { ...form, openedVersion: 4 })).body.error).toBe("WITH_THE_CSO");
     const review = (await cso.get(`${reviewUrl("1.0.0")}/review`)).body;
-    expect(review).toMatchObject({ blockers: [], live: null, livePathwayContent: null, pathwayContent: { name: opened.content.name, checkIn: opened.content.checkIn, followUps: opened.content.followUps } });
+    expect(review).toMatchObject({ blockers: [{ code: "HAZARD_REQUIRED" }], canLinkHazard: true, hazard: null, live: null, livePathwayContent: null, pathwayContent: { name: opened.content.name, checkIn: opened.content.checkIn, followUps: opened.content.followUps } });
     expect((await cso.get("/api/v1/governance/reviews")).body).toContainEqual(expect.objectContaining({ ruleId: ID, name: opened.content.name }));
     expect((await author.get("/api/v1/pathways")).body.some((v: any) => v.ruleId === ID)).toBe(false);
 
@@ -290,11 +301,26 @@ describe("a pathway a clinician wrote", () => {
     expect((await author.post(`${one}/submit`, { ...form, openedVersion: 5 })).body.review).toMatchObject({ semanticVersion: "1.0.0", state: "WITH_CSO" });
 
     const key = await enrol(cso, "u-patel");
+    // The author says what could go wrong. Only the CSO decides the hazard, and nothing is signed before that.
+    expect((await cso.post(`${reviewUrl("1.0.0")}/sign-off/begin`, { attestation: ATTEST })).body.error).toBe("HAZARD_REQUIRED");
+    expect((await author.post(`${reviewUrl("1.0.0")}/hazard`, { hazardLogId: "HAZ-VTX-003" })).status).toBe(403);
+    expect((await cso.post(`${reviewUrl("1.0.0")}/hazard`, { hazardLogId: "HAZ-VTX-999" })).body.error).toBe("UNKNOWN_HAZARD");
+    const fluid = { situation: "Fluid builds up at home and nobody notices until an emergency admission.", controls: "Daily weight and oxygen checks with a same-day call.", initial: { severity: 4, likelihood: 3 }, residual: { severity: 4, likelihood: 1 } };
+    const add = (more: object) => cso.post(`${reviewUrl("1.0.0")}/hazard`, { hazard: { ...fluid, ...more } });
+    expect((await add({ residual: { severity: 5, likelihood: 5 } })).body.error).toBe("HAZARD_NOT_COMPLETE");
+    expect((await add({ initial: { severity: 6, likelihood: 3 } })).body.error).toBe("HAZARD_NOT_COMPLETE");
+    expect((await add({ residual: fluid.initial, initial: { severity: 5, likelihood: 5 } })).body).toMatchObject({ id: "HAZ-VTX-011", residual: { score: 12, band: "HIGH" } });
+    expect((await add({})).body).toMatchObject({ id: "HAZ-VTX-012", initial: { score: 12, band: "HIGH" }, residual: { score: 4, band: "LOW" } });
+    expect((await cso.get("/api/v1/governance/hazards")).body).toHaveLength(12);
+    await expect(db.query("DELETE FROM added_hazards")).rejects.toThrow("append-only");
     expect(await sign(cso, key, reviewUrl("1.0.0"))).toMatchObject({ status: 200 });
     const file = <T>(f: string) => JSON.parse(readFileSync(join(repo, f), "utf8")) as T;
     const envelope = file<VtxRuleEnvelope>("rules/released/example-heart-failure-v1.0.0.vtx.json");
     const evidence = file<SignOffEvidence>("rules/sign-offs/example-heart-failure-v1.0.0.sign-off.json");
     await verifySignOffEvidence(envelope, evidence);
+    expect(evidence.payload).toMatchObject({ hazardLogId: "HAZ-VTX-012", hazard: { situation: fluid.situation } });
+    await expect(db.query("UPDATE rule_versions SET hazard_log_id = 'HAZ-VTX-001' WHERE rule_id = $1 AND semantic_version = '1.0.0'", [ID])).rejects.toThrow(/hazard cannot change/);
+    expect((await cso.post(`${reviewUrl("1.0.0")}/hazard`, { hazardLogId: "HAZ-VTX-001" })).body.error).toBe("NOT_AWAITING_REVIEW");
     // Changing the check-in wording alone breaks the signature, even if its own hash is redone to match.
     const edited = { ...envelope.pathwayContent, purpose: "Changed afterwards" };
     await expect(verifySignOffEvidence({ ...envelope, pathwayContent: edited }, evidence)).rejects.toThrow();
@@ -312,7 +338,7 @@ describe("a pathway a clinician wrote", () => {
     expect((await save(reworded, 5)).review).toMatchObject({ state: "SIGNED", same: false });
     expect((await author.post(`${one}/submit`, { ...form, changeSummary: "short", openedVersion: 6 })).status).toBe(422);
     expect((await author.post(`${one}/submit`, { ...form, openedVersion: 6 })).body.review).toMatchObject({ semanticVersion: "1.1.0", state: "WITH_CSO", live: "1.0.0" });
-    expect((await cso.get(`${reviewUrl("1.1.0")}/review`)).body).toMatchObject({ diff: { identical: true }, livePathwayContent: { checkIn: better.checkIn }, pathwayContent: { checkIn: reworded.checkIn } });
+    expect((await cso.get(`${reviewUrl("1.1.0")}/review`)).body).toMatchObject({ previousHazardId: "HAZ-VTX-012", hazard: null, diff: { identical: true }, livePathwayContent: { checkIn: better.checkIn }, pathwayContent: { checkIn: reworded.checkIn } });
 
     // Behind the database's back: what runs must be what was signed.
     await db.query("ALTER TABLE rule_versions DISABLE TRIGGER ALL");
@@ -331,7 +357,9 @@ describe("a pathway a clinician wrote", () => {
     expect((await author.post(`${one}/save`, { content: { ...content, purpose: "Saved last by somebody else entirely." }, openedVersion: 2 })).status).toBe(200);
     expect((await author.post(`${one}/submit`, { ...form, openedVersion: 3 })).status).toBe(200);
     const review = (await (await as("u-patel")).get(`${reviewUrl("1.0.0")}/review`)).body;
-    expect(review.blockers).toHaveLength(1);
+    expect(review.blockers.map((b: any) => b.code)).toEqual(["SELF_APPROVAL_BLOCKED", "HAZARD_REQUIRED"]);
+    expect(review.canLinkHazard).toBe(false);
+    expect((await (await as("u-patel")).post(`${reviewUrl("1.0.0")}/hazard`, { hazardLogId: "HAZ-VTX-003" })).status).toBe(403);
     expect((await (await as("u-patel")).post(`${reviewUrl("1.0.0")}/sign-off/begin`, { attestation: ATTEST })).status).toBe(403);
     await expect(db.query(`UPDATE rule_versions SET pathway_content = '{}'::jsonb WHERE rule_id = $1`, [ID])).rejects.toThrow();
   });
@@ -346,7 +374,7 @@ describe("return to draft (FR-27)", () => {
     expect(await statusOf()).toBe("DRAFT");
     expect((await cso.get(`${demoUrl}/review`)).body.feedback[0]).toMatchObject({ notes, returnedBy: { name: "Dr R. Patel" } });
     const author = DEV_STAFF.find((u) => u.userId === "u-banerjee")!;
-    await expect(submitForReview(db, author, DEMO_RULE, "2.9.1", "HAZ-VTX-005", "Nothing changed, trying again.")).rejects.toMatchObject({ statusCode: 422 });
+    await expect(submitForReview(db, author, DEMO_RULE, "2.9.1", "Nothing changed, trying again.")).rejects.toMatchObject({ statusCode: 422 });
   });
 });
 
@@ -372,9 +400,9 @@ describe("pre-CSO gate and database rules (US-08)", () => {
   };
   const evidence = (jdmGraphSha256: string, totalCases = 18, passedCases = totalCases) =>
     ({ testSuiteId: "T", totalCases, passedCases, simulatorReportHash: "sha256:x", verifiedAtUtc: "", jdmGraphSha256 });
-  const submit = (hazard = "HAZ-VTX-001") => submitForReview(db, author, "DEMO-GATE", "1.0.0", hazard, "A long enough rationale.");
+  const submit = (why = "A long enough rationale.") => submitForReview(db, author, "DEMO-GATE", "1.0.0", why);
 
-  it("blocks failed, short, missing or mismatched evidence, and a missing hazard", async () => {
+  it("blocks failed, short, missing or mismatched evidence, and a missing rationale", async () => {
     const { jdmSha256 } = await draft();
     await expect(submit()).rejects.toMatchObject({ statusCode: 422 });
     for (const [t, p] of [[18, 17], [17, 17]] as const) {
@@ -383,7 +411,7 @@ describe("pre-CSO gate and database rules (US-08)", () => {
     }
     await expect(recordVerification(db, "DEMO-GATE", "1.0.0", evidence("sha256:other"))).rejects.toMatchObject({ statusCode: 409 });
     await recordVerification(db, "DEMO-GATE", "1.0.0", evidence(jdmSha256));
-    await expect(submit("")).rejects.toMatchObject({ code: "HAZARD_REQUIRED" });
+    await expect(submit("")).rejects.toMatchObject({ code: "RATIONALE_REQUIRED" });
     await submit();
     await expect(draft()).rejects.toMatchObject({ statusCode: 409 });
   });
